@@ -39,6 +39,11 @@ public class DebridException : Exception
     public bool IsTransient { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the item does not exist in the account.
+    /// </summary>
+    public bool IsMissing { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether the torrent can never be streamed, so asking again is pointless.
     /// </summary>
     public bool IsUnplayable { get; init; }

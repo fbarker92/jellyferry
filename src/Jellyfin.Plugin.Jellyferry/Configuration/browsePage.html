@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Jellyferry</title>
+</head>
+<body>
+    <div id="JellyferryBrowsePage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select">
+        <style>
+            #JellyferryBrowsePage .jf-bar { display: flex; flex-wrap: wrap; gap: .75em; align-items: center; margin-bottom: 1.25em; }
+            #JellyferryBrowsePage .jf-bar input { flex: 1 1 14em; min-width: 0; }
+            #JellyferryBrowsePage .jf-bar select { width: auto; max-width: 100%; }
+            #JellyferryBrowsePage input, #JellyferryBrowsePage select { font: inherit; padding: .5em .6em; box-sizing: border-box; }
+            #JellyferryBrowsePage .jf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr)); gap: 1.25em 1em; }
+            #JellyferryBrowsePage .jf-card { display: flex; flex-direction: column; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+            #JellyferryBrowsePage .jf-poster { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: .25em; background: rgba(128, 128, 128, .2); }
+            #JellyferryBrowsePage .jf-card:hover .jf-poster, #JellyferryBrowsePage .jf-card:focus-visible .jf-poster { outline: .2em solid currentColor; outline-offset: .15em; }
+            #JellyferryBrowsePage .jf-dim { opacity: .75; font-size: .9em; }
+            #JellyferryBrowsePage .jf-title { display: flex; flex-wrap: wrap; gap: 1.5em; margin-bottom: 1.5em; }
+            #JellyferryBrowsePage .jf-title .jf-poster { width: 10em; align-self: flex-start; }
+            #JellyferryBrowsePage .jf-title > div { flex: 1 1 16em; }
+            #JellyferryBrowsePage .jf-row { display: flex; gap: 1em; align-items: center; padding: .75em 0; border-top: 1px solid rgba(128, 128, 128, .3); }
+            #JellyferryBrowsePage .jf-row > div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+            #JellyferryBrowsePage .jf-row button { flex: none; }
+            #JellyferryBrowsePage [hidden] { display: none !important; }
+        </style>
+        <div data-role="content">
+            <div class="content-primary">
+                <h1>Browse</h1>
+                <div class="jf-list">
+                    <form class="jf-bar">
+                        <select class="emby-select emby-select-withcolor jf-kind" aria-label="What to browse">
+                            <option value="false">Movies</option>
+                            <option value="true">Shows</option>
+                        </select>
+                        <input class="emby-input jf-search" type="search" maxlength="200" placeholder="Search by title" aria-label="Search by title" />
+                        <button is="emby-button" type="submit" class="raised emby-button"><span>Search</span></button>
+                    </form>
+                    <div class="jf-grid"></div>
+                    <p class="jf-list-message" role="status"></p>
+                    <button is="emby-button" type="button" class="raised emby-button jf-more" hidden><span>Show more</span></button>
+                </div>
+                <div class="jf-detail" hidden>
+                    <p><button is="emby-button" type="button" class="raised emby-button jf-back"><span>Back to the list</span></button></p>
+                    <div class="jf-title">
+                        <img class="jf-poster" alt="" />
+                        <div>
+                            <h2 class="jf-name"></h2>
+                            <p class="jf-description"></p>
+                            <div class="jf-bar">
+                                <select class="emby-select emby-select-withcolor jf-season" aria-label="Season"></select>
+                                <select class="emby-select emby-select-withcolor jf-episode" aria-label="Episode"></select>
+                                <button is="emby-button" type="button" class="raised button-submit emby-button jf-find"><span>Find releases</span></button>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="jf-message" role="status"></p>
+                    <div class="jf-releases"></div>
+                </div>
+                <div class="jf-added-box" hidden>
+                    <h2>Recently added</h2>
+                    <div class="jf-added"></div>
+                </div>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var page = document.querySelector('#JellyferryBrowsePage');
+                var get = function (name) { return page.querySelector('.jf-' + name); };
+                var titles = [];
+                var title = null;
+                var request = 0;
+                var timer = null;
+                var scroll = 0;
+
+                // Names come from other servers, so they are only ever set as text.
+                function element(tag, className, text) {
+                    var e = document.createElement(tag);
+                    if (className) { e.className = className; }
+                    if (text) { e.textContent = text; }
+                    return e;
+                }
+
+                function button(text, onClick) {
+                    var b = element('button', 'raised emby-button');
+                    b.type = 'button';
+                    b.appendChild(element('span', '', text));
+                    b.addEventListener('click', onClick);
+                    return b;
+                }
+
+                function call(path, query, type) {
+                    return fetch(ApiClient.getUrl('Jellyferry/Browse/' + path, query), {
+                        method: type || 'GET',
+                        headers: { Authorization: 'MediaBrowser Token="' + ApiClient.accessToken() + '"' }
+                    }).then(function (response) {
+                        return response.json().catch(function () { return {}; }).then(function (body) {
+                            if (!response.ok) { throw new Error(body.detail || body.Detail || 'Something went wrong (HTTP ' + response.status + '). Try again.'); }
+                            return body;
+                        });
+                    }, function () { throw new Error('The Jellyfin server could not be reached.'); });
+                }
+
+                function isShows() { return get('kind').value === 'true'; }
+
+                function setPoster(image, address) {
+                    image.removeAttribute('src');
+                    if (address) { image.src = address; }
+                    image.referrerPolicy = 'no-referrer';
+                }
+
+                function loadTitles(more) {
+                    var id = ++request;
+                    var search = get('search').value.trim();
+                    if (!more) { titles = []; get('grid').replaceChildren(); }
+                    get('more').hidden = true;
+                    get('list-message').textContent = 'Loading…';
+                    call('Titles', { shows: isShows(), search: search, skip: titles.length }).then(function (list) {
+                        if (id !== request) { return; }
+                        titles = titles.concat(list);
+                        list.forEach(function (item) {
+                            var card = element('button', 'jf-card');
+                            card.type = 'button';
+                            var image = element('img', 'jf-poster');
+                            image.alt = '';
+                            image.loading = 'lazy';
+                            setPoster(image, item.Poster);
+                            card.append(image, element('div', '', item.Name), element('div', 'jf-dim', item.Year));
+                            card.addEventListener('click', function () { openTitle(item.Id); });
+                            get('grid').appendChild(card);
+                        });
+                        get('list-message').textContent = titles.length ? '' : 'No titles found. Check the spelling, or switch between Movies and Shows.';
+                        get('more').hidden = !!search || !list.length;
+                    }).catch(function (error) {
+                        if (id === request) { get('list-message').textContent = error.message; }
+                    });
+                }
+
+                function openTitle(id) {
+                    var shows = isShows();
+                    get('list-message').textContent = 'Loading…';
+                    call('Titles/' + id, { shows: shows }).then(function (found) {
+                        title = found;
+                        get('list-message').textContent = '';
+                        setPoster(page.querySelector('.jf-title .jf-poster'), title.Poster);
+                        get('name').textContent = title.Name + (title.Year ? ' (' + title.Year + ')' : '');
+                        get('description').textContent = title.Description || '';
+                        get('message').textContent = '';
+                        get('releases').replaceChildren();
+                        var seasons = title.Episodes.map(function (e) { return e.Season; }).filter(function (s, i, all) { return all.indexOf(s) === i; });
+                        seasons.sort(function (a, b) { return (a || 9999) - (b || 9999); });
+                        get('season').replaceChildren.apply(get('season'), seasons.map(function (s) { return new Option(s ? 'Season ' + s : 'Specials', s); }));
+                        get('season').hidden = get('episode').hidden = !title.IsShow;
+                        get('find').disabled = title.IsShow && !seasons.length;
+                        if (get('find').disabled) { get('message').textContent = 'The catalogue lists no episodes for this show yet.'; }
+                        fillEpisodes();
+                        scroll = window.scrollY;
+                        get('list').hidden = true;
+                        get('detail').hidden = false;
+                        window.scrollTo(0, 0);
+                    }).catch(function (error) { get('list-message').textContent = error.message; });
+                }
+
+                function fillEpisodes() {
+                    var season = Number(get('season').value);
+                    var options = title.Episodes.filter(function (e) { return e.Season === season; }).map(function (e) {
+                        return new Option(e.Episode + (e.Name ? ': ' + e.Name : ''), e.Episode);
+                    });
+                    options.unshift(new Option('Whole season', ''));
+                    get('episode').replaceChildren.apply(get('episode'), options);
+                }
+
+                function describe(release) {
+                    return [
+                        release.Quality,
+                        release.Size ? (release.Size / 1073741824).toFixed(release.Size < 10737418240 ? 1 : 0) + ' GB' : '',
+                        release.Seeders === null || release.Seeders === undefined ? '' : release.Seeders + (release.Seeders === 1 ? ' seeder' : ' seeders'),
+                        release.Source
+                    ].filter(Boolean).join(' · ');
+                }
+
+                function findReleases() {
+                    var current = title;
+                    var id = ++request;
+                    get('releases').replaceChildren();
+                    get('message').textContent = 'Searching your sources…';
+                    var query = { shows: title.IsShow };
+                    if (title.IsShow) {
+                        query.season = get('season').value;
+                        if (get('episode').value) { query.episode = get('episode').value; }
+                    }
+                    call('Titles/' + title.Id + '/Releases', query).then(function (result) {
+                        if (id !== request || current !== title) { return; }
+                        var problems = result.Problems.join(' ');
+                        get('message').textContent = result.Releases.length ? problems
+                            : problems || 'No releases found.' + (current.IsShow ? ' Try the whole season or another episode.' : '');
+                        result.Releases.forEach(function (release) {
+                            var row = element('div', 'jf-row');
+                            var text = element('div');
+                            var status = element('div', 'jf-dim', describe(release));
+                            text.append(element('div', '', release.Name), status);
+                            var add = button('Add', function () {
+                                add.disabled = true;
+                                add.firstChild.textContent = 'Adding…';
+                                call('Releases/' + release.Id + '/Add', {}, 'POST').then(function () {
+                                    add.firstChild.textContent = 'Added';
+                                    loadAdded();
+                                }).catch(function (error) {
+                                    add.disabled = false;
+                                    add.firstChild.textContent = 'Add';
+                                    status.textContent = error.message;
+                                });
+                            });
+                            row.append(text, add);
+                            get('releases').appendChild(row);
+                        });
+                    }).catch(function (error) {
+                        if (id === request) { get('message').textContent = error.message; }
+                    });
+                }
+
+                function stateText(added) {
+                    switch (added.State) {
+                        case 'Ready': case 2: return 'Ready. It appears in your library after the next sync, usually within two minutes.';
+                        case 'Failed': case 3: return added.Problem;
+                        default: return added.Percent > 0 ? 'Real-Debrid is fetching it: ' + Math.round(added.Percent) + '%' : 'Waiting for Real-Debrid';
+                    }
+                }
+
+                function loadAdded() {
+                    clearTimeout(timer);
+                    call('Added').then(function (list) {
+                        get('added-box').hidden = !list.length;
+                        get('added').replaceChildren.apply(get('added'), list.map(function (added) {
+                            var row = element('div', 'jf-row');
+                            var text = element('div');
+                            var pick = added.Pick;
+                            var part = pick.IsShow ? ', season ' + pick.Season + (pick.Episode ? ' episode ' + pick.Episode : '') : pick.Year ? ' (' + pick.Year + ')' : '';
+                            text.append(element('div', '', pick.Title + part), element('div', 'jf-dim', added.Name), element('div', 'jf-dim', stateText(added)));
+                            row.appendChild(text);
+                            return row;
+                        }));
+                        var open = list.some(function (a) { return ['Working', 'WaitingForSelection', 0, 1].indexOf(a.State) >= 0; });
+                        if (open && document.body.contains(page)) { timer = setTimeout(loadAdded, 5000); }
+                    }).catch(function () { timer = setTimeout(loadAdded, 30000); });
+                }
+
+                page.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); loadTitles(false); });
+                get('kind').addEventListener('change', function () { loadTitles(false); });
+                get('more').addEventListener('click', function () { loadTitles(true); });
+                get('season').addEventListener('change', fillEpisodes);
+                get('find').addEventListener('click', findReleases);
+                get('back').addEventListener('click', function () {
+                    request++;
+                    get('detail').hidden = true;
+                    get('list').hidden = false;
+                    window.scrollTo(0, scroll);
+                });
+                page.addEventListener('pageshow', function () {
+                    if (!titles.length) { loadTitles(false); }
+                    loadAdded();
+                });
+                page.addEventListener('pagehide', function () { clearTimeout(timer); });
+            })();
+        </script>
+    </div>
+</body>
+</html>

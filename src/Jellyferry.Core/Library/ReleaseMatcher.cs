@@ -52,6 +52,33 @@ public static partial class ReleaseMatcher
         return videos.Select((f, i) => (f, episodes[i] ?? MatchMovie(torrent, f, videos.Count == 1, isShow))).ToList();
     }
 
+    /// <summary>
+    /// Reads a release name on its own, without the files.
+    /// </summary>
+    /// <param name="name">The release name.</param>
+    /// <returns>The match, or null. A season pack has no episode, and a pack of several seasons has season -1.</returns>
+    public static MediaMatch? MatchName(string name)
+    {
+        var text = RemoveExtension(name);
+        var file = new DebridFile(string.Empty, text.Replace('/', ' ').Replace('\\', ' ') + ".mkv", long.MaxValue);
+        if (MatchEpisode(string.Empty, file) is { } episode)
+        {
+            return episode;
+        }
+
+        if (SeasonWords().IsMatch(RemoveLeadingTags(text)))
+        {
+            var (title, year) = ReadShowTitle(text);
+            var isRange = SeasonRange().IsMatch(text);
+            return title.Length == 0 ? null : new MediaMatch(title, year, (isRange ? null : FindSeason(text, [string.Empty])) ?? -1, null, null, ReadQuality(text, text));
+        }
+
+        return MatchMovie(text, file, true, false);
+    }
+
+    [GeneratedRegex(@"(?<![a-z0-9])s(?:easons?|eries)?[ ._]*\d{1,2}[ ._]*(?:-|to|&|,)[ ._]*s?\d{1,2}(?!\d|p)", RegexOptions.IgnoreCase)]
+    private static partial Regex SeasonRange();
+
     [GeneratedRegex(@"(?<![a-z0-9])s(?<s>\d{1,2})[ ._-]*e(?<e>\d{1,3})(?:(?:-?e|-)(?<l>\d{1,3}))?(?![\dp])", RegexOptions.IgnoreCase)]
     private static partial Regex SeasonEpisode();
 

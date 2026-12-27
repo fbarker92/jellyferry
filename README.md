@@ -4,8 +4,8 @@ A Jellyfin 12 plugin that shows your debrid library as normal movies and shows, 
 stream through your Jellyfin server. The debrid service sees only the server, and clients never
 receive an API key or a direct link.
 
-**Status: early development.** Playback and library sync work. There is no page for fixing wrong matches
-yet, and testing with real Real-Debrid accounts has been limited.
+**Status: early development.** Playback and library sync work. You can browse for
+titles as an administrator. There is no page for fixing wrong matches yet, and testing with real Real-Debrid accounts has been limited.
 
 ## Before you use it
 
@@ -26,7 +26,8 @@ restart.
 3. Open Jellyferry's settings and enter your Real-Debrid API key.
 
 4. The settings page shows two folders. Under **Dashboard > Libraries**, add the first as a **Movies**
-   library and the second as a **Shows** library.
+   library and the second as a **Shows** library. You can also add them as extra folders to libraries you
+   already have. A movie you already own then shows up twice, unless you group the two yourself.
 5. Under **Dashboard > Scheduled Tasks**, run **Sync debrid library**. After that it runs every hour.
 
 ## How sync works
@@ -40,6 +41,21 @@ restart.
 - Jellyfin reads a video's details the first time someone plays it, so that first start is slower.
 - The two folders hold only small `.strm` files. Each contains a signed link that works only on the server
   itself. Sync never changes other files in there.
+
+## Browse for titles
+
+**Dashboard > Jellyferry** lists popular movies and shows and lets you search. Pick a title, choose one of its
+releases, and Jellyferry adds it to your Real-Debrid account. It appears in your library once Real-Debrid
+has it.
+
+Jellyferry comes with no release sources. To connect your own, put their addresses in its settings, one per line:
+
+- a Torznab address with its API key, from an indexer or a local indexer manager
+- the `manifest.json` address of a Stremio-style add-on, without a debrid service set up in it
+
+Add only what you have the right to. Titles and posters come from Cinemeta, Stremio's public catalogue:
+your server sends it your searches, and your browser loads the posters from its image server. Release
+sources see only your server.
 
 ## Develop
 
@@ -55,7 +71,7 @@ public, so do this only on a network you trust.
 
 | Folder | Contents |
 |---|---|
-| `src/Jellyferry.Core` | Real-Debrid provider, library sync, URL signing and relay. No Jellyfin code. |
+| `src/Jellyferry.Core` | Real-Debrid provider, library sync, browsing, URL signing and relay. No Jellyfin code. |
 | `src/Jellyfin.Plugin.Jellyferry` | The thin Jellyfin layer: settings, sync task, endpoints, and hiding the relay from clients. |
 | `tests/Jellyferry.FakeDebrid` | Fake Real-Debrid server for tests and local use. |
 

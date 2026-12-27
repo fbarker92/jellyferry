@@ -45,6 +45,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         {
             Name = Name,
             EmbeddedResourcePath = GetType().Namespace + ".Configuration.configPage.html"
+        },
+        new PluginPageInfo
+        {
+            Name = "JellyferryBrowse",
+            DisplayName = "Jellyferry",
+            EmbeddedResourcePath = GetType().Namespace + ".Configuration.browsePage.html",
+            EnableInMainMenu = true,
+            MenuIcon = "travel_explore"
         }
     ];
 }

@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.3.0.0",
+        "changelog": "Browse page for administrators: search movies and shows, pick a release from sources you connect, and add it to your Real-Debrid account. Tested only against a fake source and a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.3.0/jellyferry_0.3.0.0.zip",
+        "checksum": "5fb44301512665fa4e2dbcca802a7616",
+        "timestamp": "2026-12-27T21:19:15Z"
+      },
+      {
         "version": "0.2.0.0",
         "changelog": "Library sync: movies and shows from your debrid account appear by themselves, with season packs and several versions of a title. Tested only against a fake debrid server.",
         "targetAbi": "12.4.0.0",

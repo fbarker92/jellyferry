@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
@@ -26,6 +28,8 @@ public sealed class FakeDebridServer : IAsyncDisposable
     private readonly WebApplication _app;
     private readonly List<FakeTorrent> _torrents;
     private readonly ConcurrentDictionary<string, string> _downloads = new();
+    private readonly ConcurrentDictionary<string, List<(string Path, string File)>> _offers = new();
+    private int _lastAdded;
     private int _activeDownloads;
     private int _temporaryLinkErrors;
 
@@ -101,7 +105,20 @@ public sealed class FakeDebridServer : IAsyncDisposable
         api.MapGet("/torrents/info/{id}", (string id) =>
         {
             var torrent = _torrents.Find(t => t.Id == id);
-            return torrent is null ? Results.Json(new { error = "unknown_ressource", error_code = 7 }, statusCode: 404) : Results.Json(Describe(torrent));
+            if (torrent is null)
+            {
+                return Results.Json(new { error = "unknown_ressource", error_code = 7 }, statusCode: 404);
+            }
+
+            // New torrents move one step on at each look.
+            var reply = Results.Json(Describe(torrent));
+            torrent.Status = torrent.Status switch
+            {
+                "magnet_conversion" => BreakMagnets ? "magnet_error" : "waiting_files_selection",
+                "downloading" => "downloaded",
+                var same => same
+            };
+            return reply;
         });
         api.MapPost("/unrestrict/link", async (HttpContext context) =>
         {
@@ -123,6 +140,30 @@ public sealed class FakeDebridServer : IAsyncDisposable
             var name = Uri.EscapeDataString(Path.GetFileName(file));
             return Results.Json(new { id = token, filename = name, filesize = new FileInfo(file).Length, download = $"{context.Request.Scheme}://{context.Request.Host}/dl/{token}/{name}" });
         });
+        api.MapPost("/torrents/addMagnet", async (HttpContext context) =>
+        {
+            var magnet = (await context.Request.ReadFormAsync())["magnet"].ToString();
+            var name = _offers.Keys.FirstOrDefault(n => magnet.Contains("btih:" + HashOf(n), StringComparison.Ordinal));
+            return AddOffer(name);
+        });
+        api.MapPut("/torrents/addTorrent", async (HttpContext context) =>
+        {
+            using var reader = new StreamReader(context.Request.Body);
+            var name = (await reader.ReadToEndAsync()).Split(':', 3)[^1].TrimEnd('e');
+            return AddOffer(name);
+        });
+        api.MapPost("/torrents/selectFiles/{id}", async (string id, HttpContext context) =>
+        {
+            Selections[id] = (await context.Request.ReadFormAsync())["files"].ToString();
+            _torrents.Single(t => t.Id == id).Status = "downloading";
+            return Results.NoContent();
+        });
+        api.MapDelete("/torrents/delete/{id}", (string id) =>
+        {
+            _torrents.RemoveAll(t => t.Id == id);
+            return Results.NoContent();
+        });
+        MapSources(files);
         _app.MapMethods("/dl/{token}/{name}", ["GET", "HEAD"], Download);
 
         // For the local test server. Only Jellyfin's container can reach these.
@@ -138,6 +179,15 @@ public sealed class FakeDebridServer : IAsyncDisposable
     public int ActiveDownloads => Volatile.Read(ref _activeDownloads);
 
     public bool RefuseLinks { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether new torrents fail.</summary>
+    public bool BreakMagnets { get; set; }
+
+    /// <summary>Gets the files chosen for each added torrent.</summary>
+    public ConcurrentDictionary<string, string> Selections { get; } = new();
+
+    /// <summary>Gets the searches sent to the Torznab source.</summary>
+    public ConcurrentQueue<string> Searches { get; } = new();
 
     /// <summary>Gets or sets how many torrents each list leaves out without reporting an error.</summary>
     public int MissingTorrents { get; set; }
@@ -220,13 +270,84 @@ public sealed class FakeDebridServer : IAsyncDisposable
         id = torrent.Id,
         filename = torrent.Name,
         bytes = torrent.Files.Sum(f => new FileInfo(f.File).Length),
-        status = "downloaded",
-        progress = 100,
+        hash = HashOf(torrent.Name),
+        status = torrent.Status,
+        progress = torrent.Status == "downloaded" ? 100 : torrent.Status == "downloading" ? 40 : 0,
         files = torrent.Files
             .Select((f, i) => new { id = i + 2, path = f.Path, bytes = new FileInfo(f.File).Length, selected = 1 })
             .Prepend(new { id = 1, path = "/readme.txt", bytes = 10L, selected = 0 }),
         links = torrent.Files.Select((_, i) => Link(torrent, i))
     };
 
-    private sealed record FakeTorrent(string Id, string Name, List<(string Path, string File)> Files);
+    private static string HashOf(string name) => Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(name)));
+
+    // Release sources that offer made-up releases of whatever is asked for. Their names do not hold the title.
+    private void MapSources(string[] files)
+    {
+        void Offer(string name, params string[] paths) => _offers[name] = paths.Select((p, i) => (p, files[i % files.Length])).ToList();
+
+        Offer("Fake.Movie.1999.1080p.BluRay.x264", "/Fake.Movie.1999.1080p.BluRay.x264.mkv", "/Sample/sample.mkv");
+        Offer("Fake.Movie.1999.2160p.WEB.x265", "/Fake.Movie.1999.2160p.WEB.x265.mkv");
+        Offer("Fake.Movie.1999.720p.REFUSED", "/a.mkv");
+        Offer("Fake.Movie.1999.480p.ARCHIVE", "/movie.rar");
+        Offer("Fake.Show.S01.1080p.WEB", "/Fake.Show.S01E01.1080p.WEB.mkv", "/Fake.Show.S01E02.1080p.WEB.mkv", "/Fake.Show.S01E03.1080p.WEB.mkv");
+        Offer("Fake.Show.S01E01.720p.WEB", "/Fake.Show.S01E01.720p.WEB.mkv");
+        Offer("Fake.Show.S01E02.720p.WEB", "/Fake.Show.S01E02.720p.WEB.mkv");
+
+        object Stream(string name) => new { name = "Fake", title = $"{name}\n👤 12 💾 1.5 GB ⚙️ Fake", infoHash = HashOf(name), sources = new[] { "tracker:udp://tracker.invalid:1/announce", "dht:x" } };
+        _app.MapGet("/addon/manifest.json", () => Results.Json(new { id = "fake", resources = new[] { "stream" } }));
+        _app.MapGet("/addon/stream/{type}/{id}", (string type) => Results.Json(new { streams = _offers.Keys.Where(n => n.StartsWith(type == "movie" ? "Fake.Movie" : "Fake.Show")).Select(Stream) }));
+        _app.MapGet("/links/stream/{type}/{id}", () => Results.Json(new { streams = new[] { new { name = "Fake", url = "https://example.invalid/secret" } } }));
+
+        _app.MapGet("/torznab/api", (HttpContext context, string t, string? apikey, string? q) =>
+        {
+            Searches.Enqueue(context.Request.QueryString.Value!);
+            if (apikey != "source-key")
+            {
+                return Results.Content("<error code=\"100\" description=\"Incorrect key source-key\"/>", "application/xml");
+            }
+
+            if (t == "caps")
+            {
+                return Results.Content("<caps><searching><search available=\"yes\" supportedParams=\"q\"/><tv-search available=\"yes\" supportedParams=\"q,season,ep\"/><movie-search available=\"yes\" supportedParams=\"q\"/></searching></caps>", "application/xml");
+            }
+
+            var root = $"{context.Request.Scheme}://{context.Request.Host}/torznab/";
+            string Item(string name, string link) => $"<item><title>{name}</title><size>1610612736</size><link>{link}</link><torznab:attr name=\"seeders\" value=\"7\"/></item>";
+            return Results.Content(
+                "<rss xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel>"
+                + Item("Fake.Movie.1999.1080p.BluRay.x264", root + "magnet/Fake.Movie.1999.1080p.BluRay.x264")
+                + Item("Fake.Movie.1999.2160p.WEB.x265", root + "file/Fake.Movie.1999.2160p.WEB.x265")
+                + Item("Fake.Movie.1999.576p", root + "elsewhere")
+                + Item("Fake.Movie.1999.360p", "http://169.254.169.254/latest")
+                + Item("Another.Movie.1999.1080p", root + "file/x")
+                + "</channel></rss>",
+                "application/xml");
+        });
+        _app.MapGet("/torznab/magnet/{name}", (string name) => Results.Redirect("magnet:?xt=urn:btih:" + HashOf(name)));
+        _app.MapGet("/torznab/file/{name}", (string name) => Results.Bytes(Encoding.UTF8.GetBytes($"d4:name{name.Length}:{name}e")));
+        _app.MapGet("/torznab/elsewhere", () => Results.Redirect("http://169.254.169.254/latest"));
+    }
+
+    private IResult AddOffer(string? name)
+    {
+        if (name is null || !_offers.TryGetValue(name, out var files))
+        {
+            return Results.Json(new { error = "parameter_error", error_code = 2 }, statusCode: 400);
+        }
+
+        if (name.EndsWith("REFUSED", StringComparison.Ordinal))
+        {
+            return Results.Json(new { error = "infringing_file", error_code = 35 }, statusCode: 403);
+        }
+
+        var id = "NEW" + Interlocked.Increment(ref _lastAdded).ToString("D4");
+        _torrents.Add(new FakeTorrent(id, name, files) { Status = "magnet_conversion" });
+        return Results.Json(new { id, uri = "x" }, statusCode: 201);
+    }
+
+    private sealed record FakeTorrent(string Id, string Name, List<(string Path, string File)> Files)
+    {
+        public string Status { get; set; } = "downloaded";
+    }
 }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyferry.Core;
+using Jellyferry.Core.Browse;
 using Jellyferry.Core.Library;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Library;
@@ -25,6 +26,7 @@ public class SyncTask : IScheduledTask
 
     private readonly IDebridProvider _provider;
     private readonly RelayUrls _urls;
+    private readonly ReleaseAdder _adder;
     private readonly ILibraryManager _libraryManager;
     private readonly ILibraryMonitor _libraryMonitor;
     private readonly ILogger<SyncTask> _logger;
@@ -35,6 +37,7 @@ public class SyncTask : IScheduledTask
     /// </summary>
     /// <param name="provider">The debrid provider.</param>
     /// <param name="urls">Builds the relay URLs.</param>
+    /// <param name="adder">Knows the titles that were chosen in the browser.</param>
     /// <param name="paths">Jellyfin's folders.</param>
     /// <param name="libraryManager">Jellyfin's library manager.</param>
     /// <param name="libraryMonitor">Jellyfin's file change monitor.</param>
@@ -42,6 +45,7 @@ public class SyncTask : IScheduledTask
     public SyncTask(
         IDebridProvider provider,
         RelayUrls urls,
+        ReleaseAdder adder,
         IApplicationPaths paths,
         ILibraryManager libraryManager,
         ILibraryMonitor libraryMonitor,
@@ -49,6 +53,7 @@ public class SyncTask : IScheduledTask
     {
         _provider = provider;
         _urls = urls;
+        _adder = adder;
         _libraryManager = libraryManager;
         _libraryMonitor = libraryMonitor;
         _logger = logger;
@@ -83,7 +88,8 @@ public class SyncTask : IScheduledTask
             Path.Combine(plugin.DataFolderPath, "torrents.json"),
             _urls.Create,
             _requestInterval,
-            _logger);
+            _logger,
+            _adder.GetPicks());
         var result = await sync.RunAsync(progress, cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(

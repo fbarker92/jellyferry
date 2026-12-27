@@ -32,7 +32,7 @@ fi
 token=$(post "$url/Users/AuthenticateByName" -d "{\"Username\":\"$DEV_USER\",\"Pw\":\"$DEV_PASSWORD\"}" | sed 's/.*"AccessToken":"\([^"]*\)".*/\1/')
 auth="$auth, Token=\"$token\""
 plugin=$(sed -n 's/.*Guid.Parse("\([^"]*\)").*/\1/p' ../src/Jellyfin.Plugin.Jellyferry/Plugin.cs)
-post "$url/Plugins/$plugin/Configuration" -d '{"RealDebridApiKey":"fake-key"}'
+post "$url/Plugins/$plugin/Configuration" -d '{"RealDebridApiKey":"fake-key","ReleaseSources":["http://fakedebrid:8080/addon/manifest.json","http://fakedebrid:8080/torznab/api?apikey=source-key"]}'
 
 root=/config/jellyferry
 mkdir -p run/config/jellyferry/Movies run/config/jellyferry/Shows

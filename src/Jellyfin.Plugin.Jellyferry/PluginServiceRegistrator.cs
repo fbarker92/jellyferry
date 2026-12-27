@@ -1,12 +1,15 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using Jellyferry.Core;
+using Jellyferry.Core.Browse;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
+using MediaBrowser.Model.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -21,10 +24,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     // Development only: points the plugin at the fake debrid server.
     private const string ApiUrlVariable = "JELLYFERRY_REALDEBRID_API_URL";
 
+    // Streams are never buffered, so this limits only API replies.
+    private const int MaxReplySize = 20_000_000;
+
     /// <inheritdoc />
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        serviceCollection.AddSingleton<IDebridProvider>(_ => new RealDebridProvider(CreateClient(TimeSpan.FromSeconds(30)), ReadOptions));
+        serviceCollection.AddSingleton(_ => new RealDebridProvider(CreateClient(TimeSpan.FromSeconds(30)), ReadOptions));
+        serviceCollection.AddSingleton<IDebridProvider>(services => services.GetRequiredService<RealDebridProvider>());
         serviceCollection.AddSingleton(services =>
         {
             var links = new LinkCache(services.GetRequiredService<IDebridProvider>(), TimeProvider.System);
@@ -39,8 +46,24 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(_ => new UrlSigner(SigningKeyFile.LoadOrCreate(
             Path.Combine(GetPlugin().DataFolderPath, "signing.key"))));
         serviceCollection.AddSingleton<RelayUrls>();
+        AddBrowser(serviceCollection);
         serviceCollection.Configure<MvcOptions>(options => options.Filters.Add<HideRelaySourceFilter>());
         WrapMediaSourceManager(serviceCollection);
+    }
+
+    private static void AddBrowser(IServiceCollection serviceCollection)
+    {
+        serviceCollection.AddSingleton(_ => new CinemetaCatalog(CreateClient(TimeSpan.FromSeconds(20), decompress: true), CinemetaCatalog.DefaultBaseUrl));
+        serviceCollection.AddSingleton(_ => new ReleaseSearch(CreateClient(TimeSpan.FromMinutes(1), decompress: true), () => GetPlugin().Configuration.ReleaseSources, TimeProvider.System));
+        serviceCollection.AddSingleton(services => new ReleaseAdder(
+            services.GetRequiredService<RealDebridProvider>(),
+            services.GetRequiredService<ReleaseSearch>(),
+            new TorrentFetcher(CreateClient(TimeSpan.FromSeconds(30), false)),
+            Path.Combine(GetPlugin().DataFolderPath, "added.json"),
+            () => services.GetRequiredService<ITaskManager>().QueueScheduledTask<SyncTask>(),
+            TimeSpan.FromSeconds(3),
+            services.GetRequiredService<ILogger<ReleaseAdder>>()));
+        serviceCollection.AddHostedService<AdderService>();
     }
 
     private static void WrapMediaSourceManager(IServiceCollection services)
@@ -53,15 +76,18 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             (IMediaSourceManager)provider.GetRequiredService(original.ImplementationType!)));
     }
 
-    private static HttpClient CreateClient(TimeSpan timeout)
+    private static HttpClient CreateClient(TimeSpan timeout, bool followRedirects = true, bool decompress = false)
         => new(new SocketsHttpHandler
         {
             ConnectTimeout = TimeSpan.FromSeconds(15),
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            UseCookies = false
+            UseCookies = false,
+            AllowAutoRedirect = followRedirects,
+            AutomaticDecompression = decompress ? DecompressionMethods.All : DecompressionMethods.None
         })
         {
-            Timeout = timeout
+            Timeout = timeout,
+            MaxResponseContentBufferSize = MaxReplySize
         };
 
     private static RealDebridOptions ReadOptions()

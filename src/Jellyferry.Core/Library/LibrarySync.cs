@@ -27,6 +27,7 @@ public sealed class LibrarySync
     private readonly string _statePath;
     private readonly Func<string, string> _createContent;
     private readonly TimeSpan _requestInterval;
+    private readonly IReadOnlyDictionary<string, PickedTitle> _picks;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -38,13 +39,15 @@ public sealed class LibrarySync
     /// <param name="createContent">Builds the .strm contents for a file ID.</param>
     /// <param name="requestInterval">The pause between requests, which leaves room for playback in the rate limit.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="picks">What the user chose in the browser, by torrent ID.</param>
     public LibrarySync(
         IDebridProvider provider,
         LibraryFolder folder,
         string statePath,
         Func<string, string> createContent,
         TimeSpan requestInterval,
-        ILogger logger)
+        ILogger logger,
+        IReadOnlyDictionary<string, PickedTitle>? picks = null)
     {
         _provider = provider;
         _folder = folder;
@@ -52,6 +55,7 @@ public sealed class LibrarySync
         _createContent = createContent;
         _requestInterval = requestInterval;
         _logger = logger;
+        _picks = picks ?? new Dictionary<string, PickedTitle>();
     }
 
     /// <summary>
@@ -157,7 +161,7 @@ public sealed class LibrarySync
         var files = records
             .Where(r => r.Value.Files is not null)
             .OrderBy(r => r.Key, StringComparer.Ordinal)
-            .SelectMany(r => ReleaseMatcher.Match(r.Value.Name, r.Value.Files!))
+            .SelectMany(r => PickedTitle.Apply(_picks.GetValueOrDefault(r.Key), r.Value.Name, ReleaseMatcher.Match(r.Value.Name, r.Value.Files!)))
             .ToList();
         var matched = files.Where(f => f.Match is not null).Select(f => (f.File, f.Match!));
 

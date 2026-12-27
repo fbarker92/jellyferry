@@ -5,7 +5,7 @@
     <title>Jellyferry</title>
 </head>
 <body>
-    <div id="JellyferryConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+    <div id="JellyferryConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-textarea">
         <div data-role="content">
             <div class="content-primary">
                 <h1>Jellyferry</h1>
@@ -21,8 +21,13 @@
                         <div class="fieldDescription">One viewer can use two or three. Restart Jellyfin after changing this.</div>
                     </div>
                     <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ReleaseSources">Release sources</label>
+                        <textarea id="ReleaseSources" is="emby-textarea" class="emby-textarea" rows="3" wrap="off" style="display: block; width: 100%; box-sizing: border-box;" spellcheck="false" autocomplete="off"></textarea>
+                        <div class="fieldDescription">For the Jellyferry browse page. One address per line: a Torznab address with its API key, or an add-on's manifest.json address. Jellyferry comes with none. Connect only sources you trust, and add only what you have the right to.</div>
+                    </div>
+                    <div class="inputContainer">
                         <h2>Library folders</h2>
-                        <p>Jellyferry adds your files to these folders every hour. In <b>Dashboard &gt; Libraries</b>, add the first as a Movies library and the second as a Shows library.</p>
+                        <p>Jellyferry adds your files to these folders every hour. In <b>Dashboard &gt; Libraries</b>, add the first as a Movies library and the second as a Shows library, or add them as extra folders to the libraries you already have.</p>
                         <p><code id="MoviesFolder"></code><br /><code id="ShowsFolder"></code></p>
                         <p>To sync now, run <b>Sync debrid library</b> in <b>Dashboard &gt; Scheduled Tasks</b>.</p>
                     </div>
@@ -37,6 +42,7 @@
                 var pluginId = '47844dce-eb19-4a07-9506-778f3e18094b';
                 var page = document.querySelector('#JellyferryConfigPage');
                 var input = page.querySelector('#RealDebridApiKey');
+                var sources = page.querySelector('#ReleaseSources');
                 var connections = page.querySelector('#MaxConnections');
 
                 page.addEventListener('pageshow', function () {
@@ -48,6 +54,7 @@
                     });
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         input.value = config.RealDebridApiKey;
+                        sources.value = (config.ReleaseSources || []).join('\n');
                         connections.value = config.MaxConnections;
                         Dashboard.hideLoadingMsg();
                     });
@@ -58,6 +65,7 @@
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         config.RealDebridApiKey = input.value.trim();
+                        config.ReleaseSources = sources.value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
                         config.MaxConnections = parseInt(connections.value, 10);
                         ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
                     });

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Jellyferry.Core;
 using MediaBrowser.Model.Plugins;
 
@@ -12,6 +13,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the Real-Debrid API key.
     /// </summary>
     public string RealDebridApiKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the addresses of the connected release sources. They can hold keys.
+    /// </summary>
+    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Jellyfin saves the settings as XML.")]
+    public string[] ReleaseSources { get; set; } = [];
 
     /// <summary>
     /// Gets or sets the most connections open to the debrid service at once. Read when Jellyfin starts.

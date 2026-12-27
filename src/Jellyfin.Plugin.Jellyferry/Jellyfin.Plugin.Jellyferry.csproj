@@ -6,6 +6,6 @@
     <ProjectReference Include="../Jellyferry.Core/Jellyferry.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Configuration/configPage.html" />
+    <EmbeddedResource Include="Configuration/*.html" />
   </ItemGroup>
 </Project>

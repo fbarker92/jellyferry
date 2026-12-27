@@ -1,0 +1,265 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyferry.Core.Library;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyferry.Core.Browse;
+
+/// <summary>
+/// Adds releases to the debrid account and follows them until they can be played.
+/// </summary>
+public sealed class ReleaseAdder : IDisposable
+{
+    private readonly IDebridAdder _debrid;
+    private readonly ReleaseSearch _search;
+    private readonly TorrentFetcher _fetcher;
+    private readonly string _statePath;
+    private readonly Action _onReady;
+    private readonly ILogger _logger;
+    private readonly TimeSpan _minInterval;
+    private readonly SemaphoreSlim _adding = new(1, 1);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Lock _lock = new();
+    private Dictionary<string, AddedRelease>? _added;
+    private Task? _follower;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ReleaseAdder"/> class.
+    /// </summary>
+    /// <param name="debrid">The debrid service.</param>
+    /// <param name="search">Knows the releases that were found.</param>
+    /// <param name="fetcher">Opens the sources' links.</param>
+    /// <param name="statePath">The file that remembers what was added.</param>
+    /// <param name="onReady">Called when a release can be played.</param>
+    /// <param name="minInterval">The shortest pause between two looks at the debrid service.</param>
+    /// <param name="logger">The logger.</param>
+    public ReleaseAdder(IDebridAdder debrid, ReleaseSearch search, TorrentFetcher fetcher, string statePath, Action onReady, TimeSpan minInterval, ILogger logger)
+    {
+        _debrid = debrid;
+        _search = search;
+        _fetcher = fetcher;
+        _statePath = statePath;
+        _onReady = onReady;
+        _minInterval = minInterval;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Continues with releases that were not finished when the server stopped.
+    /// </summary>
+    public void Resume() => Follow();
+
+    /// <summary>
+    /// Lists what was added, newest first.
+    /// </summary>
+    /// <returns>The releases.</returns>
+    public IReadOnlyList<AddedRelease> List()
+    {
+        lock (_lock)
+        {
+            return Load().Values.OrderByDescending(a => a.Added).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Gets the chosen titles by torrent ID, for the sync.
+    /// </summary>
+    /// <returns>The titles.</returns>
+    public IReadOnlyDictionary<string, PickedTitle> GetPicks()
+        => List().Where(a => a.State != TorrentState.Failed).ToDictionary(a => a.TorrentId, a => a.Pick, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Adds a release from an earlier search.
+    /// </summary>
+    /// <param name="releaseId">The ID from the search result.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What was added.</returns>
+    public async Task<AddedRelease> AddAsync(string releaseId, CancellationToken cancellationToken)
+    {
+        var (release, query) = _search.Get(releaseId);
+        var pick = new PickedTitle(query.Title.Name, query.Title.Year, query.Title.IsShow, query.Season, query.Episode);
+
+        // One at a time, so a double click cannot add a release twice.
+        await _adding.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var (magnet, file) = release.Magnet is not null ? (release.Magnet, null) : await _fetcher.FetchAsync(release.Link!, cancellationToken).ConfigureAwait(false);
+            var hash = release.InfoHash ?? MagnetLink.FindHash(magnet);
+            var known = hash is null ? null : await _debrid.FindAsync(hash, cancellationToken).ConfigureAwait(false);
+            AddedRelease added;
+            if (known is not null)
+            {
+                lock (_lock)
+                {
+                    if (Load().TryGetValue(known, out var earlier))
+                    {
+                        return earlier;
+                    }
+                }
+
+                added = new AddedRelease(known, release.Name, pick, DateTimeOffset.UtcNow, TorrentState.Working, 0, null, false);
+            }
+            else
+            {
+                var id = file is not null
+                    ? await _debrid.AddFileAsync(file, cancellationToken).ConfigureAwait(false)
+                    : await _debrid.AddMagnetAsync(magnet!, cancellationToken).ConfigureAwait(false);
+                added = new AddedRelease(id, release.Name, pick, DateTimeOffset.UtcNow, TorrentState.Working, 0, null, true);
+            }
+
+            Save(added);
+            Follow();
+            return added;
+        }
+        finally
+        {
+            _adding.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+        _adding.Dispose();
+    }
+
+    private static bool IsOpen(AddedRelease added) => added.State is TorrentState.Working or TorrentState.WaitingForSelection;
+
+    private void Follow()
+    {
+        lock (_lock)
+        {
+            if (_follower is null or { IsCompleted: true } && Load().Values.Any(IsOpen))
+            {
+                var token = _stop.Token;
+                _follower = Task.Run(() => FollowAsync(token), token);
+            }
+        }
+    }
+
+    private async Task FollowAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (true)
+            {
+                List<AddedRelease> open;
+                lock (_lock)
+                {
+                    open = Load().Values.Where(IsOpen).ToList();
+                    if (open.Count == 0)
+                    {
+                        // Under the lock, so a release that is added now starts a new follower.
+                        _follower = null;
+                        return;
+                    }
+                }
+
+                foreach (var added in open)
+                {
+                    await UpdateAsync(added, cancellationToken).ConfigureAwait(false);
+                }
+
+                // Cached releases are ready in seconds. Others can take hours, so look less often.
+                var age = DateTimeOffset.UtcNow - open.Max(a => a.Added);
+                await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(age.TotalSeconds / 10, _minInterval.TotalSeconds, 300)), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The server is stopping.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Stopped following added releases. They continue after the next restart or addition");
+        }
+    }
+
+    private async Task UpdateAsync(AddedRelease added, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var progress = await _debrid.GetProgressAsync(added.TorrentId, cancellationToken).ConfigureAwait(false);
+            switch (progress.State)
+            {
+                case TorrentState.WaitingForSelection:
+                    var videos = ReleaseMatcher.Match(added.Name, progress.Files).Select(f => f.File.Id).ToList();
+                    if (videos.Count == 0)
+                    {
+                        await FailAsync(added, "This release holds no video that can be streamed. Choose another one.", cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    await _debrid.SelectFilesAsync(added.TorrentId, videos, cancellationToken).ConfigureAwait(false);
+                    break;
+                case TorrentState.Failed:
+                    await FailAsync(added, "Real-Debrid could not fetch this release. Choose another one.", cancellationToken).ConfigureAwait(false);
+                    break;
+                case TorrentState.Ready:
+                    Save(added with { State = TorrentState.Ready, Percent = 100 });
+                    _logger.LogInformation("Added torrent {TorrentId} is ready", added.TorrentId);
+                    _onReady();
+                    break;
+                default:
+                    Save(added with { Percent = progress.Percent });
+                    break;
+            }
+        }
+        catch (DebridException ex) when (ex.IsMissing)
+        {
+            Save(added with { State = TorrentState.Failed, Problem = "It was removed from the Real-Debrid account." });
+        }
+        catch (DebridException ex)
+        {
+            _logger.LogWarning("Could not check added torrent {TorrentId}, will try again: {Reason}", added.TorrentId, ex.Message);
+        }
+    }
+
+    private async Task FailAsync(AddedRelease added, string problem, CancellationToken cancellationToken)
+    {
+        // Leave nothing useless behind, but never delete a torrent the user already had.
+        if (added.IsOurs)
+        {
+            await _debrid.DeleteAsync(added.TorrentId, cancellationToken).ConfigureAwait(false);
+        }
+
+        Save(added with { State = TorrentState.Failed, Problem = problem });
+    }
+
+    private Dictionary<string, AddedRelease> Load()
+    {
+        if (_added is null)
+        {
+            try
+            {
+                _added = File.Exists(_statePath) ? JsonSerializer.Deserialize<Dictionary<string, AddedRelease>>(File.ReadAllBytes(_statePath)) ?? [] : [];
+            }
+            catch (JsonException)
+            {
+                _logger.LogWarning("The list of added releases is damaged, so it starts again empty");
+                _added = [];
+            }
+        }
+
+        return _added;
+    }
+
+    private void Save(AddedRelease added)
+    {
+        lock (_lock)
+        {
+            var all = Load();
+            all[added.TorrentId] = added;
+            Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
+            File.WriteAllBytes(_statePath + ".tmp", JsonSerializer.SerializeToUtf8Bytes(all));
+            File.Move(_statePath + ".tmp", _statePath, true);
+        }
+    }
+}
