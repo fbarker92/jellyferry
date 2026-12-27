@@ -1,0 +1,28 @@
+# Local test server. The fake debrid service sits on an internal network that only Jellyfin
+# can reach, so a client that tried to bypass the relay would simply fail.
+name: jellyferry-dev
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:12.4
+    ports: ["${JELLYFERRY_BIND:-127.0.0.1}:8096:8096"]
+    environment:
+      JELLYFERRY_REALDEBRID_API_URL: http://fakedebrid:8080/rest/1.0/
+    volumes:
+      - ./run/config:/config
+      - ./run/cache:/cache
+      - ./run/library:/library
+      - ./run/plugin:/config/plugins/Jellyferry_0.1.0.0
+    networks: [edge, upstream]
+  fakedebrid:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    command: dotnet /app/Jellyferry.FakeDebrid.dll
+    environment:
+      FAKE_API_KEY: fake-key
+    volumes:
+      - ./run/fake:/app:ro
+      - ./run/media:/media:ro
+    networks: [upstream]
+networks:
+  edge:
+  upstream:
+    internal: true

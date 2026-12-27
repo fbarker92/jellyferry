@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Jellyferry.Core/Jellyferry.Core.csproj" />
+  <Project Path="src/Jellyfin.Plugin.Jellyferry/Jellyfin.Plugin.Jellyferry.csproj" />
+  <Project Path="tests/Jellyferry.FakeDebrid/Jellyferry.FakeDebrid.csproj" />
+  <Project Path="tests/Jellyferry.Tests/Jellyferry.Tests.csproj" />
+</Solution>

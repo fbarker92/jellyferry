@@ -1,0 +1,6 @@
+# The template's library API rules add nothing to test code, so do not inherit them.
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
