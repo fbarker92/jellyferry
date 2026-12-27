@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "47844dce-eb19-4a07-9506-778f3e18094b",
+    "name": "Jellyferry",
+    "overview": "Streams your debrid library through your Jellyfin server",
+    "description": "Plays files from your Real-Debrid account through the Jellyfin server, so clients never receive an API key or a direct link. Early development: no library sync yet.",
+    "owner": "fbarker92",
+    "category": "General",
+    "versions": [
+      {
+        "version": "0.1.0.0",
+        "changelog": "First test build. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.1.0/jellyferry_0.1.0.0.zip",
+        "checksum": "c9f3843e84770f4752004b8312524565",
+        "timestamp": "2026-12-27T20:02:16Z"
+      }
+    ]
+  }
+]

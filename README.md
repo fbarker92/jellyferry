@@ -15,16 +15,15 @@ hand. So far it has only been tested against a fake debrid server, not a real Re
 
 ## Install
 
-You need Jellyfin 12 and a premium Real-Debrid account. Try it on a server you can afford to restart.
+You need Jellyfin 12.4 or later and a premium Real-Debrid account. Try it on a server you can afford to
+restart.
 
-1. Download `jellyferry_0.1.0.0.zip` from [Releases](https://github.com/fbarker92/jellyferry/releases).
-2. In Jellyfin's `plugins` folder, create a folder named `Jellyferry_0.1.0.0` and unzip the two DLLs into
-   it. The `plugins` folder is `/config/plugins` in the official Docker image and usually
-   `/var/lib/jellyfin/plugins` on Linux. The user that runs Jellyfin must be able to write to the new folder.
-3. Restart Jellyfin.
-4. Open **Dashboard > Plugins > Jellyferry > Settings** and enter your Real-Debrid API key.
-
-To remove it, delete that folder and restart.
+1. In Jellyfin, open **Dashboard > Plugins** and add this plugin repository:
+   ```
+   https://raw.githubusercontent.com/fbarker92/jellyferry/main/manifest.json
+   ```
+2. Install **Jellyferry** from the plugin list, then restart Jellyfin.
+3. Open Jellyferry's settings and enter your Real-Debrid API key.
 
 ## Add a movie
 
