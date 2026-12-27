@@ -1,9 +1,9 @@
 #!/bin/sh
-# Builds the plugin, starts the local test server and creates two .strm test movies.
+# Builds the plugin, starts the local test server and syncs a made-up debrid account into it.
 set -eu
 cd "$(dirname "$0")"
 . ./dev.env
-mkdir -p run/config run/cache run/library run/plugin run/fake run/media
+mkdir -p run/config run/cache run/plugin run/fake run/media
 
 ./dotnet.sh publish src/Jellyfin.Plugin.Jellyferry -c Release -o dev/run/publish
 cp run/publish/Jellyfin.Plugin.Jellyferry.dll run/publish/Jellyferry.Core.dll run/plugin/
@@ -16,6 +16,7 @@ ffmpeg() {
 [ -f "run/media/Direct Test (2020).mp4" ] || ffmpeg -c:v libx264 -preset veryfast -b:v 3M -g 48 -pix_fmt yuv420p -c:a aac "/media/Direct Test (2020).mp4"
 [ -f "run/media/Transcode Test (2021).mkv" ] || ffmpeg -c:v mpeg2video -b:v 6M -g 24 -c:a ac3 "/media/Transcode Test (2021).mkv"
 
+cp library.txt run/media/library.txt
 docker compose up -d --force-recreate
 url=http://localhost:8096
 until curl -fsS "$url/System/Info/Public" 2>/dev/null | grep -q '"Version"'; do sleep 1; done
@@ -33,12 +34,15 @@ auth="$auth, Token=\"$token\""
 plugin=$(sed -n 's/.*Guid.Parse("\([^"]*\)").*/\1/p' ../src/Jellyfin.Plugin.Jellyferry/Plugin.cs)
 post "$url/Plugins/$plugin/Configuration" -d '{"RealDebridApiKey":"fake-key"}'
 
-for pair in "0:Direct Test (2020)" "1:Transcode Test (2021)"; do
-  name=${pair#*:}
-  mkdir -p "run/library/$name"
-  curl -fsS -H "Authorization: $auth" "$url/Jellyferry/Files/rd-FAKE000${pair%%:*}-2/Strm" > "run/library/$name/$name.strm"
-done
-curl -fsS -H "Authorization: $auth" "$url/Library/VirtualFolders" | grep -q Movies ||
-  post "$url/Library/VirtualFolders?name=Movies&collectionType=movies&paths=/library&refreshLibrary=false" -d '{"LibraryOptions":{"EnableInternetProviders":false}}'
-post "$url/Library/Refresh"
-echo "Ready: $url (login in dev/dev.env)"
+root=/config/jellyferry
+mkdir -p run/config/jellyferry/Movies run/config/jellyferry/Shows
+add_library() {
+  curl -fsS -H "Authorization: $auth" "$url/Library/VirtualFolders" | grep -q "$root/$1" ||
+    post "$url/Library/VirtualFolders?name=Debrid%20$1&collectionType=$2&paths=$root/$1&refreshLibrary=false" -d '{"LibraryOptions":{"EnableInternetProviders":false}}'
+}
+add_library Movies movies
+add_library Shows tvshows
+
+# Jellyfin derives a task's ID from its class name, so this never changes.
+post "$url/ScheduledTasks/Running/b5fa39df8ba601fd6d43f2ca85c3417a"
+echo "Ready: $url (login in dev/dev.env). New titles take up to a minute to appear."

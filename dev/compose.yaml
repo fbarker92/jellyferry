@@ -10,7 +10,6 @@ services:
     volumes:
       - ./run/config:/config
       - ./run/cache:/cache
-      - ./run/library:/library
       - ./run/plugin:/config/plugins/Jellyferry_0.1.0.0
     networks: [edge, upstream]
   fakedebrid:

@@ -20,6 +20,12 @@
                         <input id="MaxConnections" type="number" is="emby-input" min="1" max="200" required />
                         <div class="fieldDescription">One viewer can use two or three. Restart Jellyfin after changing this.</div>
                     </div>
+                    <div class="inputContainer">
+                        <h2>Library folders</h2>
+                        <p>Jellyferry adds your files to these folders every hour. In <b>Dashboard &gt; Libraries</b>, add the first as a Movies library and the second as a Shows library.</p>
+                        <p><code id="MoviesFolder"></code><br /><code id="ShowsFolder"></code></p>
+                        <p>To sync now, run <b>Sync debrid library</b> in <b>Dashboard &gt; Scheduled Tasks</b>.</p>
+                    </div>
                     <button is="emby-button" type="submit" class="raised button-submit block emby-button">
                         <span>Save</span>
                     </button>
@@ -35,6 +41,11 @@
 
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();
+                    ApiClient.getJSON(ApiClient.getUrl('Jellyferry/Folder')).then(function (folder) {
+                        var separator = folder.indexOf('\\') >= 0 ? '\\' : '/';
+                        page.querySelector('#MoviesFolder').textContent = folder + separator + 'Movies';
+                        page.querySelector('#ShowsFolder').textContent = folder + separator + 'Shows';
+                    });
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         input.value = config.RealDebridApiKey;
                         connections.value = config.MaxConnections;

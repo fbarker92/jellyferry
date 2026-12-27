@@ -4,8 +4,8 @@ A Jellyfin 12 plugin that shows your debrid library as normal movies and shows, 
 stream through your Jellyfin server. The debrid service sees only the server, and clients never
 receive an API key or a direct link.
 
-**Status: early development.** Playback works, but there is no library sync yet: you add each movie by
-hand. So far it has only been tested against a fake debrid server, not a real Real-Debrid account.
+**Status: early development.** Playback and library sync work. There is no page for fixing wrong matches
+yet, and testing with real Real-Debrid accounts has been limited.
 
 ## Before you use it
 
@@ -25,22 +25,21 @@ restart.
 2. Install **Jellyferry** from the plugin list, then restart Jellyfin.
 3. Open Jellyferry's settings and enter your Real-Debrid API key.
 
-## Add a movie
+4. The settings page shows two folders. Under **Dashboard > Libraries**, add the first as a **Movies**
+   library and the second as a **Shows** library.
+5. Under **Dashboard > Scheduled Tasks**, run **Sync debrid library**. After that it runs every hour.
 
-Create a Jellyfin API key under **Dashboard > API Keys**, then run this on any machine with `curl`:
+## How sync works
 
-```sh
-url=http://your-server:8096
-auth='Authorization: MediaBrowser Token="your-jellyfin-api-key"'
-
-curl -H "$auth" "$url/Jellyferry/Torrents"                  # find the torrent's id
-curl -H "$auth" "$url/Jellyferry/Torrents/TORRENT_ID/Files" # find the video's id, such as rd-ABC-1
-curl -H "$auth" "$url/Jellyferry/Files/FILE_ID/Strm" > "Movie Name (2020).strm"
-```
-
-Put the `.strm` file in a folder that belongs to one of your movie libraries, such as
-`Movie Name (2020)/Movie Name (2020).strm`, and scan the library. The file contains a signed link that
-works only on the server itself. If you change Jellyfin's port or base URL, create the file again.
+- The first sync asks Real-Debrid about each torrent once, about two per second. Later syncs only ask
+  about new ones.
+- Several versions of a movie or episode become one title with a version picker.
+- A title is removed only after two complete syncs in a row without its torrent. If Real-Debrid is down or
+  sends an incomplete list, nothing is removed.
+- Titles come from the release names. The Jellyfin log lists the files that sync could not recognise.
+- Jellyfin reads a video's details the first time someone plays it, so that first start is slower.
+- The two folders hold only small `.strm` files. Each contains a signed link that works only on the server
+  itself. Sync never changes other files in there.
 
 ## Develop
 
@@ -56,8 +55,8 @@ public, so do this only on a network you trust.
 
 | Folder | Contents |
 |---|---|
-| `src/Jellyferry.Core` | Real-Debrid provider, URL signing and relay. No Jellyfin code. |
-| `src/Jellyfin.Plugin.Jellyferry` | The thin Jellyfin layer: settings, endpoints, and hiding the relay from clients. |
+| `src/Jellyferry.Core` | Real-Debrid provider, library sync, URL signing and relay. No Jellyfin code. |
+| `src/Jellyfin.Plugin.Jellyferry` | The thin Jellyfin layer: settings, sync task, endpoints, and hiding the relay from clients. |
 | `tests/Jellyferry.FakeDebrid` | Fake Real-Debrid server for tests and local use. |
 
 ## Licence

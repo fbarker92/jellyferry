@@ -132,6 +132,14 @@ public sealed class RelayTests : IAsyncLifetime
         Assert.True((await Provider.CheckAccountAsync(default)).IsPremium);
     }
 
+    [Fact]
+    public async Task ShortenedListIsRefused()
+    {
+        Fake.MissingTorrents = 1;
+        var error = await Assert.ThrowsAsync<DebridException>(() => Provider.ListTorrentsAsync(default));
+        Assert.Contains("0 of 1", error.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("secret-wrong-key")]
     [InlineData("")]

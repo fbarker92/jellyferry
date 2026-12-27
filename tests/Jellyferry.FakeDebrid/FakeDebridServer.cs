@@ -18,18 +18,30 @@ public sealed record LoggedRequest(string Method, string Path, string? Range, st
 /// <summary>
 /// Imitates the documented Real-Debrid endpoints the plugin uses. Each media file is one torrent
 /// that also holds an unselected text file, so file numbers and link positions differ.
+/// An optional library.txt adds torrents that reuse those files: name|path=file number|path=file number...
 /// </summary>
 public sealed class FakeDebridServer : IAsyncDisposable
 {
     private const string HosterPrefix = "https://hoster.invalid/d/";
     private readonly WebApplication _app;
+    private readonly List<FakeTorrent> _torrents;
     private readonly ConcurrentDictionary<string, string> _downloads = new();
     private int _activeDownloads;
     private int _temporaryLinkErrors;
 
     public FakeDebridServer(string mediaFolder, string apiKey, string listenUrl)
     {
-        var files = Directory.GetFiles(mediaFolder).Order(StringComparer.Ordinal).ToArray();
+        var files = Directory.GetFiles(mediaFolder).Where(f => !f.EndsWith(".txt")).Order(StringComparer.Ordinal).ToArray();
+        _torrents = files.Select((f, i) => new FakeTorrent("FAKE" + i.ToString("D4"), Path.GetFileNameWithoutExtension(f), [("/" + Path.GetFileName(f), f)])).ToList();
+        var library = Path.Combine(mediaFolder, "library.txt");
+        if (File.Exists(library))
+        {
+            _torrents.AddRange(File.ReadLines(library).Where(l => l.Length > 0).Select((line, i) => new FakeTorrent(
+                "LIB" + i.ToString("D4"),
+                line.Split('|')[0],
+                line.Split('|')[1..].Select(p => (p.Split('=')[0], files[int.Parse(p.Split('=')[1])])).ToList())));
+        }
+
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls(listenUrl);
@@ -49,6 +61,10 @@ public sealed class FakeDebridServer : IAsyncDisposable
                 {
                     context.Response.StatusCode = 401;
                     await context.Response.WriteAsJsonAsync(new { error = "bad_token", error_code = 8 });
+                }
+                else if (Outage && context.Request.Path.StartsWithSegments("/rest"))
+                {
+                    context.Response.StatusCode = 503;
                 }
                 else
                 {
@@ -78,14 +94,14 @@ public sealed class FakeDebridServer : IAsyncDisposable
         api.MapGet("/user", () => Results.Json(new { id = 1, username = "fake", type = "premium", expiration = "2099-01-01T00:00:00.000Z" }));
         api.MapGet("/torrents", (HttpContext context, int page = 1, int limit = 100) =>
         {
-            context.Response.Headers["X-Total-Count"] = files.Length.ToString();
-            var items = Enumerable.Range(0, files.Length).Skip((page - 1) * limit).Take(limit).Select(i => Torrent(files, i)).ToArray();
+            context.Response.Headers["X-Total-Count"] = _torrents.Count.ToString();
+            var items = _torrents.Skip((page - 1) * limit).Take(limit).SkipLast(MissingTorrents).Select(Describe).ToArray();
             return items.Length == 0 ? Results.NoContent() : Results.Json(items);
         });
         api.MapGet("/torrents/info/{id}", (string id) =>
         {
-            var index = Array.FindIndex(files, f => TorrentId(files, f) == id);
-            return index < 0 ? Results.Json(new { error = "unknown_ressource", error_code = 7 }, statusCode: 404) : Results.Json(Torrent(files, index));
+            var torrent = _torrents.Find(t => t.Id == id);
+            return torrent is null ? Results.Json(new { error = "unknown_ressource", error_code = 7 }, statusCode: 404) : Results.Json(Describe(torrent));
         });
         api.MapPost("/unrestrict/link", async (HttpContext context) =>
         {
@@ -96,7 +112,7 @@ public sealed class FakeDebridServer : IAsyncDisposable
                 return Results.Json(new { error = "service_unavailable", error_code = 25 }, statusCode: 503);
             }
 
-            var file = files.FirstOrDefault(f => link == HosterPrefix + TorrentId(files, f));
+            var file = _torrents.SelectMany(t => t.Files.Select((f, i) => (Link: Link(t, i), f.File))).FirstOrDefault(f => f.Link == link).File;
             if (file is null || RefuseLinks)
             {
                 return Results.Json(new { error = "unavailable_file", error_code = 24 }, statusCode: 503);
@@ -111,6 +127,8 @@ public sealed class FakeDebridServer : IAsyncDisposable
 
         // For the local test server. Only Jellyfin's container can reach these.
         _app.MapPost("/control/expire", ExpireLinks);
+        _app.MapPost("/control/outage", (bool on) => Outage = on);
+        _app.MapPost("/control/remove", (string id) => _torrents.RemoveAll(t => t.Id == id));
         _app.MapPost("/control/drop", (long? every) => DropEvery = every);
         _app.MapGet("/log", () => Results.Json(Requests));
     }
@@ -120,6 +138,12 @@ public sealed class FakeDebridServer : IAsyncDisposable
     public int ActiveDownloads => Volatile.Read(ref _activeDownloads);
 
     public bool RefuseLinks { get; set; }
+
+    /// <summary>Gets or sets how many torrents each list leaves out without reporting an error.</summary>
+    public int MissingTorrents { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether every API call fails.</summary>
+    public bool Outage { get; set; }
 
     /// <summary>Gets or sets how long it takes to create a link.</summary>
     public TimeSpan LinkDelay { get; set; }
@@ -189,20 +213,20 @@ public sealed class FakeDebridServer : IAsyncDisposable
         await Task.Delay(Timeout.Infinite, context.RequestAborted);
     }
 
-    private static string TorrentId(string[] files, string file) => "FAKE" + Array.IndexOf(files, file).ToString("D4");
+    private static string Link(FakeTorrent torrent, int index) => HosterPrefix + torrent.Id + "/" + index;
 
-    private static object Torrent(string[] files, int i) => new
+    private static object Describe(FakeTorrent torrent) => new
     {
-        id = TorrentId(files, files[i]),
-        filename = Path.GetFileNameWithoutExtension(files[i]),
-        bytes = new FileInfo(files[i]).Length,
+        id = torrent.Id,
+        filename = torrent.Name,
+        bytes = torrent.Files.Sum(f => new FileInfo(f.File).Length),
         status = "downloaded",
         progress = 100,
-        files = new List<object>
-        {
-            new { id = 1, path = "/readme.txt", bytes = 10L, selected = 0 },
-            new { id = 2, path = "/" + Path.GetFileName(files[i]), bytes = new FileInfo(files[i]).Length, selected = 1 }
-        },
-        links = new[] { HosterPrefix + TorrentId(files, files[i]) }
+        files = torrent.Files
+            .Select((f, i) => new { id = i + 2, path = f.Path, bytes = new FileInfo(f.File).Length, selected = 1 })
+            .Prepend(new { id = 1, path = "/readme.txt", bytes = 10L, selected = 0 }),
+        links = torrent.Files.Select((_, i) => Link(torrent, i))
     };
+
+    private sealed record FakeTorrent(string Id, string Name, List<(string Path, string File)> Files);
 }

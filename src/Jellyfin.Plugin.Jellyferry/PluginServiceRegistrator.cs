@@ -38,6 +38,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<ILogger<StreamRelay>>()));
         serviceCollection.AddSingleton(_ => new UrlSigner(SigningKeyFile.LoadOrCreate(
             Path.Combine(GetPlugin().DataFolderPath, "signing.key"))));
+        serviceCollection.AddSingleton<RelayUrls>();
         serviceCollection.Configure<MvcOptions>(options => options.Filters.Add<HideRelaySourceFilter>());
         WrapMediaSourceManager(serviceCollection);
     }

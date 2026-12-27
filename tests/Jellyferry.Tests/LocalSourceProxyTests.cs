@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Jellyferry;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
 using Xunit;
 
@@ -35,14 +38,60 @@ public class LocalSourceProxyTests
     }
 
     [Fact]
+    public async Task KnownDetailsAreNotProbedAgain()
+    {
+        var item = new Movie { Id = Guid.NewGuid(), IsShortcut = true };
+        var (manager, stub) = StubManager.CreateFor(item, Guid.NewGuid());
+
+        // The first play probes, because nothing is known. The second does not.
+        await PlayAsync(manager, item);
+        Assert.Equal(1, stub.Probes);
+        stub.Known.UnionWith(stub.Ids);
+        await PlayAsync(manager, item);
+        Assert.Equal(1, stub.Probes);
+    }
+
+    [Fact]
+    public async Task BrokenOtherVersionIsNotProbedOnEveryPlay()
+    {
+        var item = new Movie { Id = Guid.NewGuid(), IsShortcut = true };
+        var (manager, stub) = StubManager.CreateFor(item, Guid.NewGuid());
+        stub.Known.Add(item.Id.ToString("N"));
+        await PlayAsync(manager, item);
+        await PlayAsync(manager, item);
+        Assert.Equal(1, stub.Probes);
+
+        // The version that plays is always worth another try.
+        stub.Known.Clear();
+        await PlayAsync(manager, item);
+        await PlayAsync(manager, item);
+        Assert.Equal(3, stub.Probes);
+    }
+
+    [Fact]
     public async Task ErrorsKeepTheirType()
     {
         var manager = LocalSourceProxy.Wrap(StubManager.Create(Relay));
         await Assert.ThrowsAsync<InvalidOperationException>(() => manager.CloseLiveStream("1"));
     }
 
+    private static Task PlayAsync(IMediaSourceManager manager, Movie item) => manager.GetPlaybackMediaSources(item, null!, true, true, default);
+
     public class StubManager : DispatchProxy
     {
+        public HashSet<string> Known { get; } = [];
+
+        public string[] Ids { get; private set; } = ["1"];
+
+        public int Probes { get; private set; }
+
+        public static (IMediaSourceManager Manager, StubManager Stub) CreateFor(Movie item, Guid other)
+        {
+            var stub = (StubManager)(object)Create(Relay);
+            stub.Ids = [item.Id.ToString("N"), other.ToString("N")];
+            return (LocalSourceProxy.Wrap((IMediaSourceManager)(object)stub), stub);
+        }
+
         private string _path = string.Empty;
 
         public static IMediaSourceManager Create(string path)
@@ -54,13 +103,24 @@ public class LocalSourceProxyTests
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            var source = new MediaSourceInfo { Id = "1", Path = _path, IsRemote = true, Protocol = MediaProtocol.Http };
-            IReadOnlyList<MediaSourceInfo> list = [source];
-            return targetMethod!.Name switch
+            if (targetMethod!.Name == nameof(IMediaSourceManager.GetPlaybackMediaSources) && args![2] is true)
+            {
+                Probes++;
+            }
+
+            IReadOnlyList<MediaSourceInfo> list = Ids.Select(id => new MediaSourceInfo
+            {
+                Id = id,
+                Path = _path,
+                IsRemote = true,
+                Protocol = MediaProtocol.Http,
+                MediaStreams = Known.Contains(id) ? [new MediaStream { Type = MediaStreamType.Video }] : []
+            }).ToArray();
+            return targetMethod.Name switch
             {
                 nameof(IMediaSourceManager.GetPlaybackMediaSources) => Task.FromResult(list),
                 nameof(IMediaSourceManager.GetStaticMediaSources) => list,
-                nameof(IMediaSourceManager.GetMediaSource) => Task.FromResult(source),
+                nameof(IMediaSourceManager.GetMediaSource) => Task.FromResult(list[0]),
                 _ => throw new InvalidOperationException()
             };
         }

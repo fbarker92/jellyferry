@@ -61,14 +61,31 @@ public sealed class RealDebridProvider : IDebridProvider, IDisposable
     public async Task<IReadOnlyList<DebridTorrent>> ListTorrentsAsync(CancellationToken cancellationToken)
     {
         var torrents = new List<DebridTorrent>();
+        var received = 0;
+        int? total = null;
         for (var page = 1; ; page++)
         {
             var path = string.Create(CultureInfo.InvariantCulture, $"torrents?page={page}&limit={PageSize}");
-            var batch = await SendAsync<List<TorrentDto>>(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false) ?? [];
+            var batch = await SendAsync<List<TorrentDto>>(HttpMethod.Get, path, null, cancellationToken, ReadTotal).ConfigureAwait(false) ?? [];
+            received += batch.Count;
             torrents.AddRange(batch.Where(IsReady).Select(t => new DebridTorrent(t.Id, t.Filename, t.Bytes)));
             if (batch.Count < PageSize)
             {
-                return torrents;
+                // A list that was cut short must not look like torrents were removed.
+                return received >= (total ?? 0)
+                    ? torrents
+                    : throw new DebridException(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"Real-Debrid sent {received} of {total} torrents. The list is incomplete.")) { IsTransient = true };
+            }
+        }
+
+        void ReadTotal(HttpResponseHeaders headers)
+        {
+            if (headers.TryGetValues("X-Total-Count", out var values)
+                && int.TryParse(values.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+            {
+                total = count;
             }
         }
     }
@@ -122,13 +139,13 @@ public sealed class RealDebridProvider : IDebridProvider, IDisposable
         var selected = info.Files.Where(f => f.Selected == 1).ToList();
         if (selected.Count != info.Links.Count)
         {
-            throw new DebridException("The torrent's files are packed into an archive and cannot be streamed.");
+            throw new DebridException("The torrent's files are packed into an archive and cannot be streamed.") { IsUnplayable = true };
         }
 
         return selected.Zip(info.Links).ToList();
     }
 
-    private async Task<T?> SendAsync<T>(HttpMethod method, string path, Dictionary<string, string>? form, CancellationToken cancellationToken)
+    private async Task<T?> SendAsync<T>(HttpMethod method, string path, Dictionary<string, string>? form, CancellationToken cancellationToken, Action<HttpResponseHeaders>? readHeaders = null)
         where T : class
     {
         var options = _options();
@@ -153,6 +170,7 @@ public sealed class RealDebridProvider : IDebridProvider, IDisposable
         try
         {
             using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            readHeaders?.Invoke(response.Headers);
             if (response.StatusCode == HttpStatusCode.NoContent)
             {
                 return null;
