@@ -28,6 +28,8 @@ public sealed class LibrarySync
     private readonly Func<string, string> _createContent;
     private readonly TimeSpan _requestInterval;
     private readonly IReadOnlyDictionary<string, PickedTitle> _picks;
+    private readonly TitleSorter? _sorter;
+    private readonly IReadOnlySet<string> _activeFolders;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -40,6 +42,8 @@ public sealed class LibrarySync
     /// <param name="requestInterval">The pause between requests, which leaves room for playback in the rate limit.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="picks">What the user chose in the browser, by torrent ID.</param>
+    /// <param name="sorter">Chooses the library of each title. Without it, there are only movies and shows.</param>
+    /// <param name="activeFolders">The top folders that are in a Jellyfin library.</param>
     public LibrarySync(
         IDebridProvider provider,
         LibraryFolder folder,
@@ -47,7 +51,9 @@ public sealed class LibrarySync
         Func<string, string> createContent,
         TimeSpan requestInterval,
         ILogger logger,
-        IReadOnlyDictionary<string, PickedTitle>? picks = null)
+        IReadOnlyDictionary<string, PickedTitle>? picks = null,
+        TitleSorter? sorter = null,
+        IReadOnlySet<string>? activeFolders = null)
     {
         _provider = provider;
         _folder = folder;
@@ -56,6 +62,8 @@ public sealed class LibrarySync
         _requestInterval = requestInterval;
         _logger = logger;
         _picks = picks ?? new Dictionary<string, PickedTitle>();
+        _sorter = sorter;
+        _activeFolders = activeFolders ?? new HashSet<string>();
     }
 
     /// <summary>
@@ -89,7 +97,18 @@ public sealed class LibrarySync
         UpdateRecords(records, listed);
         await ReadNewTorrentsAsync(records, progress, cancellationToken).ConfigureAwait(false);
         SaveState(records);
-        return Apply(records, onDisk);
+        var files = MatchFiles(records);
+        var works = LibraryPlan.Group(files.Where(f => f.Match is not null).Select(f => (f.File, f.Match!)), onDisk.Keys);
+        if (_sorter is not null)
+        {
+            await _sorter.PrepareAsync(works, _activeFolders, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Read once, so a choice that is made meanwhile cannot split a title.
+        var folders = works.ToDictionary(w => w.Title, w => _sorter?.ChooseFolder(w.Title, _activeFolders) ?? TitleSorter.GetFolder(w.Title.IsShow, false));
+        var result = Apply(records, onDisk, works, folders, files.Where(f => f.Match is null).Select(f => f.File.Path).ToList());
+        _sorter?.SetLibrary(folders);
+        return result;
     }
 
     private static void UpdateRecords(Dictionary<string, TorrentRecord> records, IReadOnlyList<DebridTorrent> listed)
@@ -156,21 +175,26 @@ public sealed class LibrarySync
         }
     }
 
-    private SyncResult Apply(Dictionary<string, TorrentRecord> records, IReadOnlyDictionary<string, (string FileId, string Content)> onDisk)
-    {
-        var files = records
+    private List<(DebridFile File, MediaMatch? Match)> MatchFiles(Dictionary<string, TorrentRecord> records)
+        => records
             .Where(r => r.Value.Files is not null)
             .OrderBy(r => r.Key, StringComparer.Ordinal)
             .SelectMany(r => PickedTitle.Apply(_picks.GetValueOrDefault(r.Key), r.Value.Name, ReleaseMatcher.Match(r.Value.Name, r.Value.Files!)))
             .ToList();
-        var matched = files.Where(f => f.Match is not null).Select(f => (f.File, f.Match!));
 
+    private SyncResult Apply(
+        Dictionary<string, TorrentRecord> records,
+        IReadOnlyDictionary<string, (string FileId, string Content)> onDisk,
+        IReadOnlyList<LibraryWork> works,
+        Dictionary<LibraryTitle, string> folders,
+        List<string> unmatched)
+    {
         // Keep the files of torrents that exist but could not be read.
         var kept = onDisk
             .Where(p => FileId.TryParse(p.Value.FileId, out var id, out _) && records.TryGetValue(id, out var record) && record.Files is null)
             .Select(p => p.Key)
             .ToHashSet(StringComparer.Ordinal);
-        var plan = LibraryPlan.Create(matched, onDisk.ToDictionary(p => p.Key, p => p.Value.FileId, StringComparer.Ordinal), kept);
+        var plan = LibraryPlan.Create(works, title => folders[title], onDisk.ToDictionary(p => p.Key, p => p.Value.FileId, StringComparer.Ordinal), kept);
 
         var changed = new SortedSet<string>(StringComparer.Ordinal);
         var written = 0;
@@ -198,7 +222,7 @@ public sealed class LibrarySync
             removed,
             plan.Count + kept.Count,
             records.Values.Count(r => r is { Files: null, MissedSyncs: 0 }),
-            files.Where(f => f.Match is null).Select(f => f.File.Path).ToList(),
+            unmatched,
             changed.Select(_folder.GetFullPath).ToList());
     }
 

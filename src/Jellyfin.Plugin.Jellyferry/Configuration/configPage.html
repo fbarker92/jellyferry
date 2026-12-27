@@ -27,8 +27,16 @@
                     </div>
                     <div class="inputContainer">
                         <h2>Library folders</h2>
-                        <p>Jellyferry adds your files to these folders every hour. In <b>Dashboard &gt; Libraries</b>, add the first as a Movies library and the second as a Shows library, or add them as extra folders to the libraries you already have.</p>
-                        <p><code id="MoviesFolder"></code><br /><code id="ShowsFolder"></code></p>
+                        <p>Jellyferry adds your files to these folders every hour. In <b>Dashboard &gt; Libraries</b>, add them as libraries of the type shown here, or as extra folders to libraries you already have.</p>
+                        <ul id="Folders"></ul>
+                        <h3>Anime</h3>
+                        <p>How you add the two anime folders decides how anime is shown:</p>
+                        <ul>
+                            <li><b>Two libraries:</b> add Anime as a Shows library and Anime Movies as a Movies library.</li>
+                            <li><b>One library:</b> add both folders to one library of the type Mixed Movies and Shows. Choose this type when you create the library, because it cannot be changed later.</li>
+                            <li><b>No anime library:</b> add neither. Anime stays with your other movies and shows.</li>
+                        </ul>
+                        <p>Once you add one of them, Jellyferry looks up your titles in Stremio's public catalogue to find the anime, and moves them there. You can change the library of any title on the Jellyferry browse page.</p>
                         <p>To sync now, run <b>Sync debrid library</b> in <b>Dashboard &gt; Scheduled Tasks</b>.</p>
                     </div>
                     <button is="emby-button" type="submit" class="raised button-submit block emby-button">
@@ -47,10 +55,14 @@
 
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();
-                    ApiClient.getJSON(ApiClient.getUrl('Jellyferry/Folder')).then(function (folder) {
-                        var separator = folder.indexOf('\\') >= 0 ? '\\' : '/';
-                        page.querySelector('#MoviesFolder').textContent = folder + separator + 'Movies';
-                        page.querySelector('#ShowsFolder').textContent = folder + separator + 'Shows';
+                    ApiClient.getJSON(ApiClient.getUrl('Jellyferry/Library')).then(function (library) {
+                        page.querySelector('#Folders').replaceChildren.apply(page.querySelector('#Folders'), library.Folders.map(function (folder) {
+                            var row = document.createElement('li');
+                            var path = document.createElement('code');
+                            path.textContent = folder.Path;
+                            row.append(path, (/Movies$/.test(folder.Name) ? ' (Movies' : ' (Shows') + (folder.IsInLibrary ? ', in use)' : ', not in a library yet)'));
+                            return row;
+                        }));
                     });
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         input.value = config.RealDebridApiKey;

@@ -41,10 +41,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     /// <inheritdoc />
     public IEnumerable<PluginPageInfo> GetPages() =>
     [
+        // Jellyfin's Settings button opens the first page that is in the menu, so this one must be there and come first.
         new PluginPageInfo
         {
             Name = Name,
-            EmbeddedResourcePath = GetType().Namespace + ".Configuration.configPage.html"
+            DisplayName = "Jellyferry settings",
+            EmbeddedResourcePath = GetType().Namespace + ".Configuration.configPage.html",
+            EnableInMainMenu = true,
+            MenuIcon = "settings"
         },
         new PluginPageInfo
         {

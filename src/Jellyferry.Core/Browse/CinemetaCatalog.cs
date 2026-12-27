@@ -98,7 +98,8 @@ public sealed partial class CinemetaCatalog
             year.Success ? int.Parse(year.Value, CultureInfo.InvariantCulture) : null,
             SafePoster(meta.Poster),
             meta.Description,
-            episodes);
+            episodes,
+            IsAnime(meta));
     }
 
     [GeneratedRegex(@"^tt\d{5,12}\z")]
@@ -106,6 +107,10 @@ public sealed partial class CinemetaCatalog
 
     [GeneratedRegex(@"\d{4}")]
     private static partial Regex FirstYear();
+
+    private static bool IsAnime(ItemDto meta)
+        => meta.Genres?.Contains("Animation", StringComparer.OrdinalIgnoreCase) == true
+            && meta.Country?.TrimStart().StartsWith("Japan", StringComparison.OrdinalIgnoreCase) == true;
 
     private static string TypeName(bool isShow) => isShow ? "series" : "movie";
 
@@ -134,6 +139,8 @@ public sealed partial class CinemetaCatalog
         [property: JsonPropertyName("releaseInfo")] string? ReleaseInfo,
         [property: JsonPropertyName("poster")] string? Poster,
         [property: JsonPropertyName("description")] string? Description,
+        [property: JsonPropertyName("genres")] IReadOnlyList<string>? Genres,
+        [property: JsonPropertyName("country")] string? Country,
         [property: JsonPropertyName("videos")] IReadOnlyList<VideoDto>? Videos);
 
     private sealed record VideoDto(

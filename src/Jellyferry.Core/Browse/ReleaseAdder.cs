@@ -18,6 +18,7 @@ public sealed class ReleaseAdder : IDisposable
     private readonly IDebridAdder _debrid;
     private readonly ReleaseSearch _search;
     private readonly TorrentFetcher _fetcher;
+    private readonly TitleSorter _sorter;
     private readonly string _statePath;
     private readonly Action _onReady;
     private readonly ILogger _logger;
@@ -34,15 +35,17 @@ public sealed class ReleaseAdder : IDisposable
     /// <param name="debrid">The debrid service.</param>
     /// <param name="search">Knows the releases that were found.</param>
     /// <param name="fetcher">Opens the sources' links.</param>
+    /// <param name="sorter">Remembers the library of each title.</param>
     /// <param name="statePath">The file that remembers what was added.</param>
     /// <param name="onReady">Called when a release can be played.</param>
     /// <param name="minInterval">The shortest pause between two looks at the debrid service.</param>
     /// <param name="logger">The logger.</param>
-    public ReleaseAdder(IDebridAdder debrid, ReleaseSearch search, TorrentFetcher fetcher, string statePath, Action onReady, TimeSpan minInterval, ILogger logger)
+    public ReleaseAdder(IDebridAdder debrid, ReleaseSearch search, TorrentFetcher fetcher, TitleSorter sorter, string statePath, Action onReady, TimeSpan minInterval, ILogger logger)
     {
         _debrid = debrid;
         _search = search;
         _fetcher = fetcher;
+        _sorter = sorter;
         _statePath = statePath;
         _onReady = onReady;
         _minInterval = minInterval;
@@ -77,9 +80,10 @@ public sealed class ReleaseAdder : IDisposable
     /// Adds a release from an earlier search.
     /// </summary>
     /// <param name="releaseId">The ID from the search result.</param>
+    /// <param name="library">The library for the title, or null to leave an earlier choice as it is.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What was added.</returns>
-    public async Task<AddedRelease> AddAsync(string releaseId, CancellationToken cancellationToken)
+    public async Task<AddedRelease> AddAsync(string releaseId, LibraryChoice? library, CancellationToken cancellationToken)
     {
         var (release, query) = _search.Get(releaseId);
         var pick = new PickedTitle(query.Title.Name, query.Title.Year, query.Title.IsShow, query.Season, query.Episode);
@@ -94,12 +98,20 @@ public sealed class ReleaseAdder : IDisposable
             AddedRelease added;
             if (known is not null)
             {
+                AddedRelease? earlier;
                 lock (_lock)
                 {
-                    if (Load().TryGetValue(known, out var earlier))
+                    earlier = Load().GetValueOrDefault(known);
+                }
+
+                if (earlier is not null)
+                {
+                    if (SetLibrary() && earlier.State == TorrentState.Ready)
                     {
-                        return earlier;
+                        _onReady();
                     }
+
+                    return earlier;
                 }
 
                 added = new AddedRelease(known, release.Name, pick, DateTimeOffset.UtcNow, TorrentState.Working, 0, null, false);
@@ -112,6 +124,7 @@ public sealed class ReleaseAdder : IDisposable
                 added = new AddedRelease(id, release.Name, pick, DateTimeOffset.UtcNow, TorrentState.Working, 0, null, true);
             }
 
+            SetLibrary();
             Save(added);
             Follow();
             return added;
@@ -120,6 +133,8 @@ public sealed class ReleaseAdder : IDisposable
         {
             _adding.Release();
         }
+
+        bool SetLibrary() => _sorter.Set(new LibraryTitle(pick.IsShow, pick.Title, pick.Year), library, query.Title.IsAnime);
     }
 
     /// <inheritdoc />

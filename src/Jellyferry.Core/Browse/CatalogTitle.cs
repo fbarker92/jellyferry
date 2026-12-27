@@ -12,4 +12,5 @@ namespace Jellyferry.Core.Browse;
 /// <param name="Poster">The poster's address.</param>
 /// <param name="Description">The plot.</param>
 /// <param name="Episodes">A show's episodes.</param>
-public sealed record CatalogTitle(string Id, bool IsShow, string Name, int? Year, string? Poster, string? Description, IReadOnlyList<CatalogEpisode> Episodes);
+/// <param name="IsAnime">Whether it is anime: animation that comes from Japan first.</param>
+public sealed record CatalogTitle(string Id, bool IsShow, string Name, int? Year, string? Poster, string? Description, IReadOnlyList<CatalogEpisode> Episodes, bool IsAnime = false);

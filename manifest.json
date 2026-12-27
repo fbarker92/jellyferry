@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.4.0.0",
+        "changelog": "Optional anime libraries with automatic sorting, and a library choice for every title. The Settings button opens the settings again. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.4.0/jellyferry_0.4.0.0.zip",
+        "checksum": "ecab38229d3a02f7772e84a278661a3c",
+        "timestamp": "2026-12-27T22:09:49Z"
+      },
+      {
         "version": "0.3.0.0",
         "changelog": "Browse page for administrators: search movies and shows, pick a release from sources you connect, and add it to your Real-Debrid account. Tested only against a fake source and a fake debrid server.",
         "targetAbi": "12.4.0.0",

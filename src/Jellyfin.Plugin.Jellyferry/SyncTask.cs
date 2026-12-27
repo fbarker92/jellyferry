@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Jellyferry.Core;
 using Jellyferry.Core.Browse;
 using Jellyferry.Core.Library;
-using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
@@ -27,10 +26,11 @@ public class SyncTask : IScheduledTask
     private readonly IDebridProvider _provider;
     private readonly RelayUrls _urls;
     private readonly ReleaseAdder _adder;
+    private readonly TitleSorter _sorter;
+    private readonly LibraryFolders _folders;
     private readonly ILibraryManager _libraryManager;
     private readonly ILibraryMonitor _libraryMonitor;
     private readonly ILogger<SyncTask> _logger;
-    private readonly string _root;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SyncTask"/> class.
@@ -38,7 +38,8 @@ public class SyncTask : IScheduledTask
     /// <param name="provider">The debrid provider.</param>
     /// <param name="urls">Builds the relay URLs.</param>
     /// <param name="adder">Knows the titles that were chosen in the browser.</param>
-    /// <param name="paths">Jellyfin's folders.</param>
+    /// <param name="sorter">Chooses the library of each title.</param>
+    /// <param name="folders">The library folders.</param>
     /// <param name="libraryManager">Jellyfin's library manager.</param>
     /// <param name="libraryMonitor">Jellyfin's file change monitor.</param>
     /// <param name="logger">The logger.</param>
@@ -46,7 +47,8 @@ public class SyncTask : IScheduledTask
         IDebridProvider provider,
         RelayUrls urls,
         ReleaseAdder adder,
-        IApplicationPaths paths,
+        TitleSorter sorter,
+        LibraryFolders folders,
         ILibraryManager libraryManager,
         ILibraryMonitor libraryMonitor,
         ILogger<SyncTask> logger)
@@ -54,10 +56,11 @@ public class SyncTask : IScheduledTask
         _provider = provider;
         _urls = urls;
         _adder = adder;
+        _sorter = sorter;
+        _folders = folders;
         _libraryManager = libraryManager;
         _libraryMonitor = libraryMonitor;
         _logger = logger;
-        _root = GetRoot(paths);
     }
 
     /// <inheritdoc />
@@ -84,12 +87,14 @@ public class SyncTask : IScheduledTask
 
         var sync = new LibrarySync(
             _provider,
-            new LibraryFolder(_root),
+            new LibraryFolder(_folders.Root),
             Path.Combine(plugin.DataFolderPath, "torrents.json"),
             _urls.Create,
             _requestInterval,
             _logger,
-            _adder.GetPicks());
+            _adder.GetPicks(),
+            _sorter,
+            _folders.GetActive());
         var result = await sync.RunAsync(progress, cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
@@ -114,20 +119,11 @@ public class SyncTask : IScheduledTask
         new TaskTriggerInfo { Type = TaskTriggerInfoType.IntervalTrigger, IntervalTicks = TimeSpan.FromHours(1).Ticks }
     ];
 
-    /// <summary>
-    /// Gets the folder that sync manages.
-    /// </summary>
-    /// <param name="paths">Jellyfin's folders.</param>
-    /// <returns>The full path.</returns>
-    // Not in DataPath: Jellyfin 12.4 stores paths in there in another form, then fails to find
-    // the other versions of a title and removes them.
-    internal static string GetRoot(IApplicationPaths paths) => Path.Combine(paths.ProgramDataPath, "jellyferry");
-
     private void Refresh(IReadOnlyList<string> changedFolders)
     {
         // Refresh only what changed, instead of scanning every library on the server.
-        var libraries = _libraryManager.GetVirtualFolders().SelectMany(f => f.Locations ?? []).ToList();
-        var waiting = changedFolders.Where(folder => !libraries.Any(l => IsInside(folder, l))).ToList();
+        var active = _folders.GetActive();
+        var waiting = changedFolders.Where(folder => !active.Contains(Path.GetFileName(Path.GetDirectoryName(folder)!))).ToList();
         var ready = changedFolders.Except(waiting).ToList();
         if (ready.Exists(folder => _libraryManager.FindByPath(Path.GetDirectoryName(folder)!, true) is null))
         {
@@ -141,10 +137,7 @@ public class SyncTask : IScheduledTask
 
         if (waiting.Count > 0)
         {
-            _logger.LogInformation("Some titles are not in any Jellyfin library yet. Add the Movies and Shows folders in {Root} as libraries", _root);
+            _logger.LogInformation("Some titles are not in any Jellyfin library yet. Add these folders in {Root} to your libraries: {Folders}", _folders.Root, waiting.Select(f => Path.GetFileName(Path.GetDirectoryName(f)!)).Distinct());
         }
     }
-
-    private static bool IsInside(string path, string folder)
-        => path.StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 }

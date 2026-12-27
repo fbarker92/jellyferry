@@ -27,6 +27,7 @@ public sealed class BrowseTests : IAsyncLifetime
     private RealDebridProvider _provider = null!;
     private ReleaseSearch _search = null!;
     private ReleaseAdder _adder = null!;
+    private TitleSorter _sorter = null!;
     private int _readyCalls;
 
     private string StatePath => Path.Combine(_folder, "state", "added.json");
@@ -43,6 +44,8 @@ public sealed class BrowseTests : IAsyncLifetime
         _sources.Add(Root + "/addon/manifest.json");
         _provider = new RealDebridProvider(new HttpClient(), () => new RealDebridOptions("test-key", _fake.ApiUrl, true));
         _search = new ReleaseSearch(new HttpClient(), () => _sources, _time);
+        using var client = new HttpClient(new StubHandler(_ => "{}"));
+        _sorter = new TitleSorter(new CinemetaCatalog(client, new Uri("https://catalog.test/")), Path.Combine(_folder, "titles.json"), TimeSpan.Zero, _time, NullLogger.Instance);
         _adder = CreateAdder();
     }
 
@@ -100,6 +103,26 @@ public sealed class BrowseTests : IAsyncLifetime
         await WaitAsync(both[0].TorrentId, TorrentState.Ready);
         Assert.Equal(both[0].TorrentId, (await AddAsync(await FindAsync(_movie), "1080p")).TorrentId);
         Assert.Equal(1, _fake.Requests.Count(r => r.Path.EndsWith("/addMagnet")));
+    }
+
+    [Fact]
+    public async Task LibraryIsRememberedWhenAdding()
+    {
+        var title = new LibraryTitle(false, "Fake Movie", 1999);
+        var result = await FindAsync(_movie with { IsAnime = true });
+        await Assert.ThrowsAsync<DebridException>(() => AddAsync(result, "720p", LibraryChoice.Anime));
+        Assert.Null(_sorter.Find(title));
+
+        var added = await AddAsync(result, "1080p", LibraryChoice.Standard);
+        await WaitAsync(added.TorrentId, TorrentState.Ready);
+        Assert.Equal((LibraryChoice.Standard, true), (_sorter.Find(title)!.Choice, _sorter.Find(title)!.IsAnime));
+
+        // Adding it again without a choice changes nothing. Another choice moves it at once.
+        await AddAsync(result, "1080p");
+        Assert.Equal(1, _readyCalls);
+        await AddAsync(result, "1080p", LibraryChoice.Anime);
+        Assert.Equal(2, _readyCalls);
+        Assert.Equal(LibraryChoice.Anime, _sorter.Find(title)!.Choice);
     }
 
     [Fact]
@@ -190,7 +213,7 @@ public sealed class BrowseTests : IAsyncLifetime
     [Fact]
     public async Task OnlyRecentSearchResultsCanBeAdded()
     {
-        await Assert.ThrowsAsync<BrowseException>(() => _adder.AddAsync("magnet:?xt=urn:btih:" + new string('a', 40), default));
+        await Assert.ThrowsAsync<BrowseException>(() => _adder.AddAsync("magnet:?xt=urn:btih:" + new string('a', 40), null, default));
         var result = await FindAsync(_movie);
         _time.Now += TimeSpan.FromHours(2);
         await Assert.ThrowsAsync<BrowseException>(() => AddAsync(result, "1080p"));
@@ -244,6 +267,7 @@ public sealed class BrowseTests : IAsyncLifetime
         _provider,
         _search,
         new TorrentFetcher(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })),
+        _sorter,
         StatePath,
         () => Interlocked.Increment(ref _readyCalls),
         TimeSpan.FromMilliseconds(20),
@@ -251,7 +275,7 @@ public sealed class BrowseTests : IAsyncLifetime
 
     private Task<SearchResult> FindAsync(CatalogTitle title, int? season = null, int? episode = null) => _search.FindAsync(new ReleaseQuery(title, season, episode), default);
 
-    private Task<AddedRelease> AddAsync(SearchResult result, string name) => _adder.AddAsync(result.Releases.First(r => r.Name.Contains(name, StringComparison.Ordinal)).Id, default);
+    private Task<AddedRelease> AddAsync(SearchResult result, string name, LibraryChoice? library = null) => _adder.AddAsync(result.Releases.First(r => r.Name.Contains(name, StringComparison.Ordinal)).Id, library, default);
 
     private async Task<AddedRelease> WaitAsync(string torrentId, TorrentState state)
     {

@@ -25,8 +25,8 @@ restart.
 2. Install **Jellyferry** from the plugin list, then restart Jellyfin.
 3. Open Jellyferry's settings and enter your Real-Debrid API key.
 
-4. The settings page shows two folders. Under **Dashboard > Libraries**, add the first as a **Movies**
-   library and the second as a **Shows** library. You can also add them as extra folders to libraries you
+4. The settings page shows the library folders. Under **Dashboard > Libraries**, add `Movies` as a **Movies**
+   library and `Shows` as a **Shows** library. The two anime folders are optional, see below. You can also add them as extra folders to libraries you
    already have. A movie you already own then shows up twice, unless you group the two yourself.
 5. Under **Dashboard > Scheduled Tasks**, run **Sync debrid library**. After that it runs every hour.
 
@@ -56,6 +56,23 @@ Jellyferry comes with no release sources. To connect your own, put their address
 Add only what you have the right to. Titles and posters come from Cinemeta, Stremio's public catalogue:
 your server sends it your searches, and your browser loads the posters from its image server. Release
 sources see only your server.
+
+## Keep anime apart
+
+There are two folders for anime, and you decide in Jellyfin how they are shown:
+
+- **Two libraries:** add `Anime` as a **Shows** library and `Anime Movies` as a **Movies** library. One of them is
+  fine too.
+- **One library:** add both folders to one library of the type **Mixed Movies and Shows**.
+
+The next sync moves your anime there. Until a folder is in a library, its anime stays with your other titles.
+
+Jellyferry counts a title as anime if it is animation and Japan is its first country. To find out, it looks up
+your titles in Cinemeta, but only once an anime folder is in a library. A title that Cinemeta does not know, or
+that could be either of two titles, counts as anime if its file is named the way fan-subtitled anime is.
+
+To decide yourself, choose the library when you add a release, or later under **Libraries of your titles** on the
+browse page. Your choice always wins, and applies to all episodes and versions of the title.
 
 ## Develop
 

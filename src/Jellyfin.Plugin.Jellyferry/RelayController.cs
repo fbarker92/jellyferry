@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyferry.Core;
 using MediaBrowser.Common.Api;
-using MediaBrowser.Common.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -29,7 +28,6 @@ public class RelayController : ControllerBase
     private readonly StreamRelay _relay;
     private readonly UrlSigner _signer;
     private readonly RelayUrls _urls;
-    private readonly IApplicationPaths _paths;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RelayController"/> class.
@@ -38,14 +36,12 @@ public class RelayController : ControllerBase
     /// <param name="relay">The relay.</param>
     /// <param name="signer">The URL signer.</param>
     /// <param name="urls">Builds the relay URLs.</param>
-    /// <param name="paths">Jellyfin's folders.</param>
-    public RelayController(IDebridProvider provider, StreamRelay relay, UrlSigner signer, RelayUrls urls, IApplicationPaths paths)
+    public RelayController(IDebridProvider provider, StreamRelay relay, UrlSigner signer, RelayUrls urls)
     {
         _provider = provider;
         _relay = relay;
         _signer = signer;
         _urls = urls;
-        _paths = paths;
     }
 
     /// <summary>
@@ -115,14 +111,6 @@ public class RelayController : ControllerBase
 
         return Content(_urls.Create(fileId), MediaTypeNames.Text.Plain);
     }
-
-    /// <summary>
-    /// Gets the folder that sync manages.
-    /// </summary>
-    /// <returns>The full path, as JSON.</returns>
-    [HttpGet("Folder")]
-    [Authorize(Policy = Policies.RequiresElevation)]
-    public ActionResult<string> GetFolder() => new JsonResult(SyncTask.GetRoot(_paths));
 
     private static bool IsSameMachine(ConnectionInfo connection)
         => connection.RemoteIpAddress is { } remote

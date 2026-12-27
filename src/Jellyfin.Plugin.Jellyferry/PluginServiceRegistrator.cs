@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using Jellyferry.Core;
 using Jellyferry.Core.Browse;
+using Jellyferry.Core.Library;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
@@ -55,10 +56,18 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddSingleton(_ => new CinemetaCatalog(CreateClient(TimeSpan.FromSeconds(20), decompress: true), CinemetaCatalog.DefaultBaseUrl));
         serviceCollection.AddSingleton(_ => new ReleaseSearch(CreateClient(TimeSpan.FromMinutes(1), decompress: true), () => GetPlugin().Configuration.ReleaseSources, TimeProvider.System));
+        serviceCollection.AddSingleton(services => new TitleSorter(
+            services.GetRequiredService<CinemetaCatalog>(),
+            Path.Combine(GetPlugin().DataFolderPath, "titles.json"),
+            TimeSpan.FromMilliseconds(250),
+            TimeProvider.System,
+            services.GetRequiredService<ILogger<TitleSorter>>()));
+        serviceCollection.AddSingleton<LibraryFolders>();
         serviceCollection.AddSingleton(services => new ReleaseAdder(
             services.GetRequiredService<RealDebridProvider>(),
             services.GetRequiredService<ReleaseSearch>(),
             new TorrentFetcher(CreateClient(TimeSpan.FromSeconds(30), false)),
+            services.GetRequiredService<TitleSorter>(),
             Path.Combine(GetPlugin().DataFolderPath, "added.json"),
             () => services.GetRequiredService<ITaskManager>().QueueScheduledTask<SyncTask>(),
             TimeSpan.FromSeconds(3),

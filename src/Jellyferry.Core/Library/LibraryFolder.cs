@@ -66,7 +66,7 @@ public sealed partial class LibraryFolder
         File.Delete(target);
         var folder = Path.GetDirectoryName(target)!;
 
-        // Keep the two top folders, because Jellyfin libraries point at them.
+        // Keep the top folders, because Jellyfin libraries point at them.
         while (Path.GetRelativePath(_root, folder).Replace('\\', '/').Contains('/', StringComparison.Ordinal)
             && !Directory.EnumerateFileSystemEntries(folder).Any())
         {
@@ -80,8 +80,10 @@ public sealed partial class LibraryFolder
     /// </summary>
     public void CreateTopFolders()
     {
-        Directory.CreateDirectory(Path.Combine(_root, LibraryPlan.MoviesFolder));
-        Directory.CreateDirectory(Path.Combine(_root, LibraryPlan.ShowsFolder));
+        foreach (var folder in LibraryPlan.TopFolders)
+        {
+            Directory.CreateDirectory(Path.Combine(_root, folder));
+        }
     }
 
     /// <summary>

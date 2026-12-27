@@ -23,33 +23,69 @@ public static class LibraryPlan
     public const string ShowsFolder = "Shows";
 
     /// <summary>
-    /// Builds the plan.
+    /// The folder for anime shows.
+    /// </summary>
+    public const string AnimeFolder = "Anime";
+
+    /// <summary>
+    /// The folder for anime movies.
+    /// </summary>
+    public const string AnimeMoviesFolder = "Anime Movies";
+
+    /// <summary>
+    /// Gets all top folders.
+    /// </summary>
+    public static IReadOnlyList<string> TopFolders { get; } = [MoviesFolder, ShowsFolder, AnimeFolder, AnimeMoviesFolder];
+
+    /// <summary>
+    /// Puts the files of each title together.
     /// </summary>
     /// <param name="files">The matched files.</param>
-    /// <param name="existing">The current .strm paths and their file IDs. Names in use are kept where possible.</param>
-    /// <param name="reserved">Paths that must not be used, because their torrent could not be read.</param>
-    /// <returns>The file ID for each relative path.</returns>
-    public static IReadOnlyDictionary<string, string> Create(
-        IEnumerable<(DebridFile File, MediaMatch Match)> files,
-        IReadOnlyDictionary<string, string> existing,
-        IReadOnlySet<string> reserved)
+    /// <param name="existing">The current .strm paths. Names in use are kept where possible.</param>
+    /// <returns>The titles.</returns>
+    public static IReadOnlyList<LibraryWork> Group(IEnumerable<(DebridFile File, MediaMatch Match)> files, IEnumerable<string> existing)
     {
-        ArgumentNullException.ThrowIfNull(existing);
-        var used = existing.Values.ToHashSet(StringComparer.Ordinal);
-        var folders = existing.Keys.Select(GetTitleFolder).ToHashSet(StringComparer.Ordinal);
-        var plan = new SortedDictionary<string, string>(StringComparer.Ordinal);
-
+        var folders = existing.Select(p => (IsShowPath(p), GetTitleFolder(p).Split('/')[^1])).ToHashSet();
+        var works = new List<LibraryWork>();
         foreach (var title in files.GroupBy(f => (f.Match.IsEpisode, Key: Normalize(f.Match.Title))))
         {
             // A name without a year belongs to the only known year, if there is just one.
             var years = title.Select(f => f.Match.Year).OfType<int>().Distinct().ToList();
             foreach (var work in title.GroupBy(f => f.Match.Year ?? (years.Count == 1 ? years[0] : null)))
             {
-                var folder = ChooseFolder(work.Select(f => f.Match), work.Key, folders);
-                foreach (var part in work.GroupBy(f => (f.Match.Season, f.Match.Episode)))
-                {
-                    AddVersions(plan, folder, part.ToList(), existing, reserved, used);
-                }
+                works.Add(new LibraryWork(ChooseName(work.Select(f => f.Match), work.Key, folders), work.ToList()));
+            }
+        }
+
+        return works;
+    }
+
+    /// <summary>
+    /// Builds the plan.
+    /// </summary>
+    /// <param name="works">The titles with their files.</param>
+    /// <param name="chooseFolder">Chooses the top folder of a title.</param>
+    /// <param name="existing">The current .strm paths and their file IDs. Names in use are kept where possible.</param>
+    /// <param name="reserved">Paths that must not be used, because their torrent could not be read.</param>
+    /// <returns>The file ID for each relative path.</returns>
+    public static IReadOnlyDictionary<string, string> Create(
+        IReadOnlyList<LibraryWork> works,
+        Func<LibraryTitle, string> chooseFolder,
+        IReadOnlyDictionary<string, string> existing,
+        IReadOnlySet<string> reserved)
+    {
+        ArgumentNullException.ThrowIfNull(works);
+        ArgumentNullException.ThrowIfNull(chooseFolder);
+        ArgumentNullException.ThrowIfNull(existing);
+        var used = existing.Values.ToHashSet(StringComparer.Ordinal);
+        var plan = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var work in works)
+        {
+            var folder = chooseFolder(work.Title) + "/" + ToFolderName(work.Title.Name, work.Title.Year);
+            foreach (var part in work.Files.GroupBy(f => (f.Match.Season, f.Match.Episode)))
+            {
+                AddVersions(plan, folder, part.ToList(), existing, reserved, used);
             }
         }
 
@@ -65,6 +101,18 @@ public static class LibraryPlan
     {
         ArgumentNullException.ThrowIfNull(path);
         return string.Join('/', path.Split('/').Take(2));
+    }
+
+    /// <summary>
+    /// Reduces a title to what stays the same when it is spelled differently.
+    /// </summary>
+    /// <param name="title">The title.</param>
+    /// <returns>The letters and digits.</returns>
+    internal static string Normalize(string title)
+    {
+        var decomposed = title.Replace("&", "and", StringComparison.Ordinal).Normalize(NormalizationForm.FormD);
+        var key = string.Concat(decomposed.Where(char.IsLetterOrDigit)).ToUpperInvariant();
+        return key.Length > 0 ? key : title;
     }
 
     private static void AddVersions(
@@ -130,24 +178,21 @@ public static class LibraryPlan
             $"{folder}/Season {match.Season:00}/{name} S{match.Season:00}E{match.Episode:00}{last}");
     }
 
-    private static string ChooseFolder(IEnumerable<MediaMatch> matches, int? year, HashSet<string> existing)
+    private static bool IsShowPath(string path) => path.Split('/')[0] is ShowsFolder or AnimeFolder;
+
+    private static string ToFolderName(string title, int? year)
+        => ToFileName(title) + (year is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" ({year})"));
+
+    private static LibraryTitle ChooseName(IEnumerable<MediaMatch> matches, int? year, HashSet<(bool IsShow, string Folder)> existing)
     {
         // Prefer the spelling that is already in the library, then the most common one.
         return matches
-            .GroupBy(m => (m.IsEpisode ? ShowsFolder : MoviesFolder) + "/" + ToFileName(m.Title)
-                + (year is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" ({year})")))
-            .OrderByDescending(g => existing.Contains(g.Key))
+            .GroupBy(m => new LibraryTitle(m.IsEpisode, m.Title, year))
+            .OrderByDescending(g => existing.Contains((g.Key.IsShow, ToFolderName(g.Key.Name, year))))
             .ThenByDescending(g => g.Count())
-            .ThenBy(g => g.Key, StringComparer.Ordinal)
+            .ThenBy(g => g.Key.Name, StringComparer.Ordinal)
             .First()
             .Key;
-    }
-
-    private static string Normalize(string title)
-    {
-        var decomposed = title.Replace("&", "and", StringComparison.Ordinal).Normalize(NormalizationForm.FormD);
-        var key = string.Concat(decomposed.Where(char.IsLetterOrDigit)).ToUpperInvariant();
-        return key.Length > 0 ? key : title;
     }
 
     private static string ToFileName(string title)

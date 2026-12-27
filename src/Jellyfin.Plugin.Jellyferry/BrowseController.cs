@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyferry.Core;
 using Jellyferry.Core.Browse;
+using Jellyferry.Core.Library;
 using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -100,12 +101,13 @@ public class BrowseController : ControllerBase
     /// Adds a release from an earlier search to the debrid account.
     /// </summary>
     /// <param name="releaseId">The ID from the search result.</param>
+    /// <param name="library">The library for the title, or nothing to leave an earlier choice as it is.</param>
     /// <returns>What was added.</returns>
     [HttpPost("Releases/{releaseId}/Add")]
-    public Task<ActionResult<AddedRelease>> Add([FromRoute] string releaseId)
+    public Task<ActionResult<AddedRelease>> Add([FromRoute] string releaseId, [FromQuery] LibraryChoice? library)
     {
         // Not tied to the request: closing the page must not leave a half-added torrent.
-        return RunAsync(() => _adder.AddAsync(releaseId, CancellationToken.None));
+        return RunAsync(() => _adder.AddAsync(releaseId, library, CancellationToken.None));
     }
 
     /// <summary>
