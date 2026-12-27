@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using Jellyferry.Core.Library;
 using MediaBrowser.Common.Configuration;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 
 namespace Jellyfin.Plugin.Jellyferry;
@@ -43,6 +45,22 @@ public class LibraryFolders
         return LibraryPlan.TopFolders
             .Where(folder => locations.Exists(l => WithSeparator(Path.Combine(Root, folder)).StartsWith(l, StringComparison.Ordinal)))
             .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Tells whether an item streams from the debrid service.
+    /// </summary>
+    /// <param name="item">A movie, episode, season or show.</param>
+    /// <returns>Whether its main version does.</returns>
+    public bool IsStreamed(BaseItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item switch
+        {
+            Video video => video.IsShortcut && RelayController.IsRelayPath(video.ShortcutPath),
+            Series or Season => item.Path?.StartsWith(WithSeparator(Root), StringComparison.Ordinal) == true,
+            _ => false
+        };
     }
 
     private static string WithSeparator(string path) => path.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;

@@ -5,7 +5,7 @@
     <title>Jellyferry</title>
 </head>
 <body>
-    <div id="JellyferryConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-textarea">
+    <div id="JellyferryConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-textarea,emby-checkbox">
         <div data-role="content">
             <div class="content-primary">
                 <h1>Jellyferry</h1>
@@ -24,6 +24,10 @@
                         <label class="inputLabel inputLabelUnfocused" for="ReleaseSources">Release sources</label>
                         <textarea id="ReleaseSources" is="emby-textarea" class="emby-textarea" rows="3" wrap="off" style="display: block; width: 100%; box-sizing: border-box;" spellcheck="false" autocomplete="off"></textarea>
                         <div class="fieldDescription">For the Jellyferry browse page. One address per line: a Torznab address with its API key, or an add-on's manifest.json address. Jellyferry comes with none. Connect only sources you trust, and add only what you have the right to.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label"><input id="ShowCloud" type="checkbox" is="emby-checkbox" /><span>Show a cloud on titles that stream from Real-Debrid</span></label>
+                        <div class="fieldDescription checkboxFieldDescription">It is drawn on posters and episode pictures in every app. Your artwork files stay as they are.</div>
                     </div>
                     <div class="inputContainer">
                         <h2>Library folders</h2>
@@ -67,6 +71,7 @@
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         input.value = config.RealDebridApiKey;
                         sources.value = (config.ReleaseSources || []).join('\n');
+                        page.querySelector('#ShowCloud').checked = config.ShowCloud;
                         connections.value = config.MaxConnections;
                         Dashboard.hideLoadingMsg();
                     });
@@ -78,6 +83,7 @@
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         config.RealDebridApiKey = input.value.trim();
                         config.ReleaseSources = sources.value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+                        config.ShowCloud = page.querySelector('#ShowCloud').checked;
                         config.MaxConnections = parseInt(connections.value, 10);
                         ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
                     });

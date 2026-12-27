@@ -7,7 +7,9 @@ using System.Threading;
 using Jellyferry.Core;
 using Jellyferry.Core.Browse;
 using Jellyferry.Core.Library;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
+using MediaBrowser.Controller.Drawing;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Model.Tasks;
@@ -49,7 +51,17 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<RelayUrls>();
         AddBrowser(serviceCollection);
         serviceCollection.Configure<MvcOptions>(options => options.Filters.Add<HideRelaySourceFilter>());
-        WrapMediaSourceManager(serviceCollection);
+        Wrap<IMediaSourceManager>(serviceCollection, (_, inner) => LocalSourceProxy.Wrap(inner));
+        Wrap<IImageProcessor>(serviceCollection, (services, inner) =>
+        {
+            // Read late, because the library manager may itself need the image processor.
+            var folders = new Lazy<LibraryFolders>(services.GetRequiredService<LibraryFolders>);
+            return CloudBadgeProxy.Wrap(
+                inner,
+                item => GetPlugin().Configuration.ShowCloud && folders.Value.IsStreamed(item),
+                Path.Combine(services.GetRequiredService<IApplicationPaths>().CachePath, "jellyferry"),
+                services.GetRequiredService<ILogger<CloudBadgeProxy>>());
+        });
     }
 
     private static void AddBrowser(IServiceCollection serviceCollection)
@@ -75,14 +87,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService<AdderService>();
     }
 
-    private static void WrapMediaSourceManager(IServiceCollection services)
+    private static void Wrap<T>(IServiceCollection services, Func<IServiceProvider, T, T> wrap)
+        where T : class
     {
         // Jellyfin registers its own services before those of plugins.
-        var original = services.Last(service => service.ServiceType == typeof(IMediaSourceManager));
+        var original = services.Last(service => service.ServiceType == typeof(T));
         services.Remove(original);
         services.AddSingleton(original.ImplementationType!);
-        services.AddSingleton(provider => LocalSourceProxy.Wrap(
-            (IMediaSourceManager)provider.GetRequiredService(original.ImplementationType!)));
+        services.AddSingleton(provider => wrap(provider, (T)provider.GetRequiredService(original.ImplementationType!)));
     }
 
     private static HttpClient CreateClient(TimeSpan timeout, bool followRedirects = true, bool decompress = false)

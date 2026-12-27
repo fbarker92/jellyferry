@@ -74,6 +74,13 @@ that could be either of two titles, counts as anime if its file is named the way
 To decide yourself, choose the library when you add a release, or later under **Libraries of your titles** on the
 browse page. Your choice always wins, and applies to all episodes and versions of the title.
 
+## The cloud on posters
+
+Titles that stream from Real-Debrid get a small cloud in the bottom left corner of their posters and episode
+pictures. Your server draws it as it sends the picture, so your artwork files stay as they are. A title that you
+also own as a file shows the cloud only if the streamed version is its main one. You can turn the cloud off in
+the settings.
+
 ## Develop
 
 You need Docker only; the .NET 10 SDK runs in a container.

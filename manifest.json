@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.5.1.0",
+        "changelog": "A small cloud on the posters and episode pictures of titles that stream from Real-Debrid. It can be turned off in the settings.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.5.1/jellyferry_0.5.1.0.zip",
+        "checksum": "87752883c016103d30a1d3a87978ddfa",
+        "timestamp": "2026-12-27T22:21:25Z"
+      },
+      {
         "version": "0.4.0.0",
         "changelog": "Optional anime libraries with automatic sorting, and a library choice for every title. The Settings button opens the settings again. Tested only against a fake debrid server.",
         "targetAbi": "12.4.0.0",

@@ -21,6 +21,11 @@ public class PluginConfiguration : BasePluginConfiguration
     public string[] ReleaseSources { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets a value indicating whether titles that stream from the debrid service get a cloud on their pictures.
+    /// </summary>
+    public bool ShowCloud { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the most connections open to the debrid service at once. Read when Jellyfin starts.
     /// </summary>
     public int MaxConnections { get; set; } = RelayOptions.DefaultMaxConnections;
