@@ -44,9 +44,11 @@ restart.
 
 ## Browse for titles
 
-**Dashboard > Jellyferry** lists popular movies and shows and lets you search. Pick a title, choose one of its
-releases, and Jellyferry adds it to your Real-Debrid account. It appears in your library once Real-Debrid
-has it.
+**Dashboard > Jellyferry** lists popular movies and shows and lets you search. Pick a title and press
+**Add**. Jellyferry takes the release with the most seeders in your default resolution and adds it to your
+Real-Debrid account. If there is none, it takes the next lower resolution. If Real-Debrid refuses a release or
+cannot fetch it, the next one follows, up to five. Cinema recordings and 3D are left out. The title appears in
+your library once Real-Debrid has it. To pick one yourself, press **Choose a release**.
 
 Jellyferry comes with no release sources. To connect your own, put their addresses in its settings, one per line:
 
@@ -56,6 +58,25 @@ Jellyferry comes with no release sources. To connect your own, put their address
 Add only what you have the right to. Titles and posters come from Cinemeta, Stremio's public catalogue:
 your server sends it your searches, and your browser loads the posters from its image server. Release
 sources see only your server.
+
+## Resolution per device
+
+The settings hold one default resolution, and you can set another for a device or a user. A device's setting wins
+over the user's. **Add** then adds one release for each resolution in use, and every device plays its own version
+first. More resolutions mean more torrents in your Real-Debrid account. Titles you added before keep the versions
+they have, and if a title is also there as an ordinary file, its order stays as Jellyfin has it.
+
+## Change the source
+
+If a release is bad, open the menu of the movie, episode or season and choose **Change source**. While a video
+plays, the same entry is in the player's settings menu (the gear). You can switch to another version in your
+library, or use a new release: the video goes on while Real-Debrid fetches it, then changes over at the same spot.
+A release you choose this way plays first from then on, among those of the same resolution. The old one stays.
+
+This works for administrators in Jellyfin's web client and in apps that are built on it. Native apps, such as the one for
+Android TV, have their own menus that a plugin cannot change. There, stop the video and pick another version on the
+title's page. Jellyferry adds the entry as your server sends the web page, so no files of Jellyfin are changed. You
+can turn it off in the settings.
 
 ## Keep anime apart
 

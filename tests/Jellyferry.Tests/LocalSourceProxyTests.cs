@@ -69,6 +69,23 @@ public class LocalSourceProxyTests
     }
 
     [Fact]
+    public async Task VersionThatJellyfinForgotIsProbedAgain()
+    {
+        var item = new Movie { Id = Guid.NewGuid(), IsShortcut = true };
+        var (manager, stub) = StubManager.CreateFor(item, Guid.NewGuid());
+        stub.Known.Add(stub.Ids[0]);
+        stub.OnProbe = () => stub.Known.UnionWith(stub.Ids);
+        await PlayAsync(manager, item);
+        await PlayAsync(manager, item);
+        Assert.Equal(1, stub.Probes);
+
+        // The streams are still there, but the length and format are gone.
+        stub.Forgotten.Add(stub.Ids[1]);
+        await PlayAsync(manager, item);
+        Assert.Equal(2, stub.Probes);
+    }
+
+    [Fact]
     public async Task ErrorsKeepTheirType()
     {
         var manager = LocalSourceProxy.Wrap(StubManager.Create(Relay));
@@ -80,6 +97,10 @@ public class LocalSourceProxyTests
     public class StubManager : DispatchProxy
     {
         public HashSet<string> Known { get; } = [];
+
+        public HashSet<string> Forgotten { get; } = [];
+
+        public Action? OnProbe { get; set; }
 
         public string[] Ids { get; private set; } = ["1"];
 
@@ -106,12 +127,14 @@ public class LocalSourceProxyTests
             if (targetMethod!.Name == nameof(IMediaSourceManager.GetPlaybackMediaSources) && args![2] is true)
             {
                 Probes++;
+                OnProbe?.Invoke();
             }
 
             IReadOnlyList<MediaSourceInfo> list = Ids.Select(id => new MediaSourceInfo
             {
                 Id = id,
                 Path = _path,
+                Container = Forgotten.Contains(id) ? "strm" : "mkv",
                 IsRemote = true,
                 Protocol = MediaProtocol.Http,
                 MediaStreams = Known.Contains(id) ? [new MediaStream { Type = MediaStreamType.Video }] : []

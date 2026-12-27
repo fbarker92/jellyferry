@@ -135,6 +135,52 @@ public sealed class BrowseTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BestReleaseIsReplacedUntilOneWorks()
+    {
+        // 720p is refused at once, 480p turns out to be an archive, and 1080p is the next nearest.
+        var first = Assert.Single(await _adder.AddBestAsync(new ReleaseQuery(_movie, null, null), [720], null, [], false, default));
+        Assert.Contains("480p", first.Name);
+        var second = await WaitForNameAsync("1080p");
+        Assert.Contains("another one was added", (await WaitAsync(first.TorrentId, TorrentState.Failed)).Problem);
+        Assert.Equal(1, _readyCalls);
+        Assert.Null(second.Preferred);
+
+        // Only 2160p was never tried.
+        var another = await _adder.AddAnotherAsync(second.TorrentId, default);
+        Assert.Contains("2160p", another.Name);
+        Assert.NotNull(_adder.GetPreferred(another.TorrentId));
+        await WaitAsync(another.TorrentId, TorrentState.Ready);
+        Assert.Equal("There is no other release.", (await Assert.ThrowsAsync<BrowseException>(() => _adder.AddAnotherAsync(another.TorrentId, default))).Message);
+    }
+
+    [Fact]
+    public async Task EveryUsedResolutionIsAddedIfItExists()
+    {
+        var added = await _adder.AddBestAsync(new ReleaseQuery(_movie, null, null), [1080, 2160, 576], null, [], false, default);
+        Assert.Equal([1080, 2160], added.Select(a => a.Request!.Resolution));
+        await WaitAsync(added[0].TorrentId, TorrentState.Ready);
+        await WaitAsync(added[1].TorrentId, TorrentState.Ready);
+    }
+
+    [Fact]
+    public async Task AccountProblemStopsTheSearchForAnotherRelease()
+    {
+        _fake.Outage = true;
+        await Assert.ThrowsAsync<DebridException>(() => _adder.AddBestAsync(new ReleaseQuery(_movie, null, null), [1080], null, [], false, default));
+        Assert.Empty(_adder.List());
+    }
+
+    [Fact]
+    public async Task AdditionsFromOlderVersionsAreRead()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
+        await File.WriteAllTextAsync(StatePath, """{"A":{"TorrentId":"A","Name":"X.1080p","Pick":{"Title":"X","Year":1999,"IsShow":false,"Season":null,"Episode":null},"Added":"2026-01-01T00:00:00+00:00","State":2,"Percent":100,"Problem":null,"IsOurs":true}}""");
+        var old = Assert.Single(_adder.List());
+        Assert.Equal((TorrentState.Ready, null, null), (old.State, old.Request, old.Preferred));
+        await Assert.ThrowsAsync<BrowseException>(() => _adder.AddAnotherAsync("A", default));
+    }
+
+    [Fact]
     public async Task UselessReleaseIsDeletedAgain()
     {
         var archive = await AddAsync(await FindAsync(_movie), "480p");
@@ -213,7 +259,7 @@ public sealed class BrowseTests : IAsyncLifetime
     [Fact]
     public async Task OnlyRecentSearchResultsCanBeAdded()
     {
-        await Assert.ThrowsAsync<BrowseException>(() => _adder.AddAsync("magnet:?xt=urn:btih:" + new string('a', 40), null, default));
+        await Assert.ThrowsAsync<BrowseException>(() => _adder.AddAsync("magnet:?xt=urn:btih:" + new string('a', 40), null, false, default));
         var result = await FindAsync(_movie);
         _time.Now += TimeSpan.FromHours(2);
         await Assert.ThrowsAsync<BrowseException>(() => AddAsync(result, "1080p"));
@@ -275,7 +321,7 @@ public sealed class BrowseTests : IAsyncLifetime
 
     private Task<SearchResult> FindAsync(CatalogTitle title, int? season = null, int? episode = null) => _search.FindAsync(new ReleaseQuery(title, season, episode), default);
 
-    private Task<AddedRelease> AddAsync(SearchResult result, string name, LibraryChoice? library = null) => _adder.AddAsync(result.Releases.First(r => r.Name.Contains(name, StringComparison.Ordinal)).Id, library, default);
+    private Task<AddedRelease> AddAsync(SearchResult result, string name, LibraryChoice? library = null) => _adder.AddAsync(result.Releases.First(r => r.Name.Contains(name, StringComparison.Ordinal)).Id, library, false, default);
 
     private async Task<AddedRelease> WaitAsync(string torrentId, TorrentState state)
     {
@@ -291,6 +337,21 @@ public sealed class BrowseTests : IAsyncLifetime
         }
 
         throw new TimeoutException($"Not {state}: {_adder.List().FirstOrDefault(a => a.TorrentId == torrentId)}");
+    }
+
+    private async Task<AddedRelease> WaitForNameAsync(string name)
+    {
+        for (var i = 0; i < 250; i++)
+        {
+            if (_adder.List().FirstOrDefault(a => a.Name.Contains(name, StringComparison.Ordinal)) is { } added)
+            {
+                return await WaitAsync(added.TorrentId, TorrentState.Ready);
+            }
+
+            await Task.Delay(20);
+        }
+
+        throw new TimeoutException("Not added: " + name);
     }
 
     private sealed class ManualTime : TimeProvider

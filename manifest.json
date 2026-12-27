@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.6.0.0",
+        "changelog": "Add takes the best release by itself, with a default resolution for everyone, a user or a device. Change the source of a title from its menu or while it plays in the web client. Fixes playback of newly added versions. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.6.0/jellyferry_0.6.0.0.zip",
+        "checksum": "b44216f7f1e9aca6b7d3efe90a295af9",
+        "timestamp": "2026-12-27T22:58:17Z"
+      },
+      {
         "version": "0.5.1.0",
         "changelog": "A small cloud on the posters and episode pictures of titles that stream from Real-Debrid. It can be turned off in the settings.",
         "targetAbi": "12.4.0.0",

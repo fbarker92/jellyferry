@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using Jellyferry.Core.Browse;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
 using MediaBrowser.Model.Querying;
@@ -18,23 +21,35 @@ namespace Jellyfin.Plugin.Jellyferry;
 /// </remarks>
 public sealed class HideRelaySourceFilter : IResultFilter
 {
+    private readonly Func<ClaimsPrincipal, IReadOnlyList<MediaSourceInfo>, IReadOnlyList<MediaSourceInfo>> _sort;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="HideRelaySourceFilter"/> class.
+    /// </summary>
+    /// <param name="resolutions">Knows the wanted resolution.</param>
+    /// <param name="adder">Knows which releases a user changed to.</param>
+    public HideRelaySourceFilter(Resolutions resolutions, ReleaseAdder adder)
+        => _sort = (user, sources) => VersionOrder.Sort(sources, resolutions.Get(user), id => adder.GetPreferred(id));
+
     /// <inheritdoc />
     public void OnResultExecuting(ResultExecutingContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        var user = context.HttpContext.User;
         switch ((context.Result as ObjectResult)?.Value)
         {
             case PlaybackInfoResponse playback:
+                playback.MediaSources = _sort(user, playback.MediaSources ?? []);
                 Hide(playback.MediaSources);
                 break;
             case BaseItemDto item:
-                Hide(item.MediaSources);
+                HideAll(user, [item]);
                 break;
             case QueryResult<BaseItemDto> result:
-                HideAll(result.Items);
+                HideAll(user, result.Items);
                 break;
             case IReadOnlyCollection<BaseItemDto> items:
-                HideAll(items);
+                HideAll(user, items);
                 break;
         }
     }
@@ -44,10 +59,15 @@ public sealed class HideRelaySourceFilter : IResultFilter
     {
     }
 
-    private static void HideAll(IEnumerable<BaseItemDto> items)
+    private void HideAll(ClaimsPrincipal user, IEnumerable<BaseItemDto> items)
     {
         foreach (var item in items)
         {
+            if (item.MediaSources is { Length: > 1 })
+            {
+                item.MediaSources = _sort(user, item.MediaSources).ToArray();
+            }
+
             Hide(item.MediaSources);
         }
     }

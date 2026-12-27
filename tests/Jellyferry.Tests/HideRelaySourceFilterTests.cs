@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Jellyfin.Plugin.Jellyferry;
+using Jellyfin.Plugin.Jellyferry.Configuration;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
 using MediaBrowser.Model.Querying;
@@ -50,7 +51,7 @@ public class HideRelaySourceFilterTests
             _ => new List<BaseItemDto> { item }
         };
         var action = new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor());
-        new HideRelaySourceFilter().OnResultExecuting(new ResultExecutingContext(action, [], new ObjectResult(value), new object()));
+        new HideRelaySourceFilter(new Resolutions(() => new PluginConfiguration()), null!).OnResultExecuting(new ResultExecutingContext(action, [], new ObjectResult(value), new object()));
         return source;
     }
 }

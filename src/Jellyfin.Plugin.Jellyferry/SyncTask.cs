@@ -19,6 +19,7 @@ namespace Jellyfin.Plugin.Jellyferry;
 public class SyncTask : IScheduledTask
 {
     private const int LoggedNames = 20;
+    private const int MaxDirectRefreshes = 10;
 
     // At most 150 requests a minute, so playback always finds room in the rate limit.
     private static readonly TimeSpan _requestInterval = TimeSpan.FromMilliseconds(400);
@@ -129,6 +130,14 @@ public class SyncTask : IScheduledTask
         {
             // Jellyfin has not scanned this library since it was added, or it was empty then.
             _libraryManager.QueueLibraryScan();
+        }
+        else if (ready.Count <= MaxDirectRefreshes)
+        {
+            // Jellyfin's monitor waits a minute first, which is long for somebody who has just added a title.
+            foreach (var item in ready.Select(f => _libraryManager.FindByPath(f, true) ?? _libraryManager.FindByPath(Path.GetDirectoryName(f)!, true)).DistinctBy(i => i!.Id))
+            {
+                item!.ChangedExternally();
+            }
         }
         else
         {

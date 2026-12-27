@@ -12,4 +12,10 @@ namespace Jellyferry.Core.Browse;
 /// <param name="InfoHash">The torrent's hash in lower case, if known.</param>
 /// <param name="Magnet">The magnet link, or null when only <paramref name="Link"/> is known.</param>
 /// <param name="Link">Where the source serves the torrent file or a redirect to a magnet link.</param>
-public sealed record Release(string Name, long? Size, int? Seeders, string Source, string? InfoHash, string? Magnet, Uri? Link);
+public sealed record Release(string Name, long? Size, int? Seeders, string Source, string? InfoHash, string? Magnet, Uri? Link)
+{
+    /// <summary>
+    /// Gets what tells this release from others in later searches.
+    /// </summary>
+    public string Key => InfoHash ?? Name;
+}

@@ -5,7 +5,7 @@
     <title>Jellyferry</title>
 </head>
 <body>
-    <div id="JellyferryConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-textarea,emby-checkbox">
+    <div id="JellyferryConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-textarea,emby-checkbox,emby-select">
         <div data-role="content">
             <div class="content-primary">
                 <h1>Jellyferry</h1>
@@ -24,6 +24,21 @@
                         <label class="inputLabel inputLabelUnfocused" for="ReleaseSources">Release sources</label>
                         <textarea id="ReleaseSources" is="emby-textarea" class="emby-textarea" rows="3" wrap="off" style="display: block; width: 100%; box-sizing: border-box;" spellcheck="false" autocomplete="off"></textarea>
                         <div class="fieldDescription">For the Jellyferry browse page. One address per line: a Torznab address with its API key, or an add-on's manifest.json address. Jellyferry comes with none. Connect only sources you trust, and add only what you have the right to.</div>
+                    </div>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="DefaultResolution">Default resolution</label>
+                        <select id="DefaultResolution" is="emby-select" class="emby-select-withcolor emby-select"></select>
+                        <div class="fieldDescription">Add on the browse page takes the release with the most seeders in this resolution. If there is none, it takes the next lower one.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <h3>Other resolutions for devices and users</h3>
+                        <div class="fieldDescription">A device's own setting wins over the user's. Jellyferry adds one release for every resolution used here, if there is one, so each title takes more room in your Real-Debrid account. Apps then play the matching version first.</div>
+                        <div id="ResolutionRules"></div>
+                        <button is="emby-button" type="button" id="AddRule" class="raised emby-button"><span>Add a device or user</span></button>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label"><input id="ShowChangeSource" type="checkbox" is="emby-checkbox" /><span>Show "Change source" in Jellyfin's menus</span></label>
+                        <div class="fieldDescription checkboxFieldDescription">For administrators, in the web client and the apps that use it: in the menu of a title and in the player's settings menu. Reload the page after changing this.</div>
                     </div>
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label"><input id="ShowCloud" type="checkbox" is="emby-checkbox" /><span>Show a cloud on titles that stream from Real-Debrid</span></label>
@@ -57,6 +72,58 @@
                 var sources = page.querySelector('#ReleaseSources');
                 var connections = page.querySelector('#MaxConnections');
 
+                var resolutions = [[2160, '4K (2160p)'], [1080, '1080p'], [720, '720p'], [480, '480p']];
+                var owners = [];
+
+                function fillResolutions(select, value) {
+                    select.replaceChildren.apply(select, resolutions.map(function (r) { return new Option(r[1], r[0]); }));
+                    select.value = value;
+                }
+
+                function addRule(rule) {
+                    var row = document.createElement('div');
+                    row.className = 'jf-rule';
+                    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:.75em;align-items:center;margin:.75em 0';
+                    var owner = document.createElement('select');
+                    var resolution = document.createElement('select');
+                    owner.className = resolution.className = 'emby-select emby-select-withcolor';
+                    owner.style.cssText = 'flex:1 1 14em;width:auto;min-width:0';
+                    resolution.style.cssText = 'flex:none;width:auto';
+                    owner.setAttribute('aria-label', 'Device or user');
+                    resolution.setAttribute('aria-label', 'Resolution');
+                    var value = rule ? (rule.IsDevice ? 'd' : 'u') + rule.Id : '';
+                    owner.add(new Option('Choose a device or user', ''));
+                    owners.forEach(function (o) { owner.add(new Option(o.text, o.value)); });
+                    if (value && !owners.some(function (o) { return o.value === value; })) { owner.add(new Option(rule.IsDevice ? 'A removed device' : 'A removed user', value)); }
+                    owner.value = value;
+                    fillResolutions(resolution, rule ? rule.Resolution : 2160);
+                    var remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'raised emby-button';
+                    remove.textContent = 'Remove';
+                    remove.addEventListener('click', function () { row.remove(); });
+                    row.append(owner, resolution, remove);
+                    page.querySelector('#ResolutionRules').appendChild(row);
+                }
+
+                function readRules() {
+                    return Array.prototype.map.call(page.querySelectorAll('.jf-rule'), function (row) {
+                        var selects = row.querySelectorAll('select');
+                        return { IsDevice: selects[0].value[0] === 'd', Id: selects[0].value.slice(1), Resolution: parseInt(selects[1].value, 10) };
+                    }).filter(function (rule, i, all) {
+                        return rule.Id && all.findIndex(function (r) { return r.Id === rule.Id && r.IsDevice === rule.IsDevice; }) === i;
+                    });
+                }
+
+                function loadOwners() {
+                    return Promise.all([ApiClient.getJSON(ApiClient.getUrl('Devices')), ApiClient.getJSON(ApiClient.getUrl('Users'))]).then(function (found) {
+                        owners = found[0].Items.map(function (d) {
+                            return { value: 'd' + d.Id, text: 'Device: ' + (d.CustomName || d.Name) + ' (' + d.AppName + (d.LastUserName ? ', ' + d.LastUserName : '') + ')' + (d.Id === ApiClient.deviceId() ? ' - this device' : '') };
+                        }).concat(found[1].map(function (u) { return { value: 'u' + u.Id, text: 'User: ' + u.Name }; }));
+                    }, function () { owners = []; });
+                }
+
+                page.querySelector('#AddRule').addEventListener('click', function () { addRule(null); });
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();
                     ApiClient.getJSON(ApiClient.getUrl('Jellyferry/Library')).then(function (library) {
@@ -68,10 +135,14 @@
                             return row;
                         }));
                     });
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    loadOwners().then(function () { return ApiClient.getPluginConfiguration(pluginId); }).then(function (config) {
                         input.value = config.RealDebridApiKey;
                         sources.value = (config.ReleaseSources || []).join('\n');
                         page.querySelector('#ShowCloud').checked = config.ShowCloud;
+                        page.querySelector('#ShowChangeSource').checked = config.ShowChangeSource;
+                        fillResolutions(page.querySelector('#DefaultResolution'), config.DefaultResolution);
+                        page.querySelector('#ResolutionRules').replaceChildren();
+                        (config.ResolutionRules || []).forEach(addRule);
                         connections.value = config.MaxConnections;
                         Dashboard.hideLoadingMsg();
                     });
@@ -84,6 +155,9 @@
                         config.RealDebridApiKey = input.value.trim();
                         config.ReleaseSources = sources.value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
                         config.ShowCloud = page.querySelector('#ShowCloud').checked;
+                        config.ShowChangeSource = page.querySelector('#ShowChangeSource').checked;
+                        config.DefaultResolution = parseInt(page.querySelector('#DefaultResolution').value, 10);
+                        config.ResolutionRules = readRules();
                         config.MaxConnections = parseInt(connections.value, 10);
                         ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
                     });

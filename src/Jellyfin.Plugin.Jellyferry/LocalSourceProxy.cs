@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 
@@ -25,7 +26,7 @@ public class LocalSourceProxy : DispatchProxy
 {
     private static readonly TimeSpan _probeRetryInterval = TimeSpan.FromHours(6);
 
-    private readonly ConcurrentDictionary<string, DateTime> _probed = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTime> _failed = new(StringComparer.OrdinalIgnoreCase);
     private IMediaSourceManager? _inner;
 
     /// <summary>
@@ -63,9 +64,43 @@ public class LocalSourceProxy : DispatchProxy
     private async Task<IReadOnlyList<MediaSourceInfo>> GetPlaybackSourcesAsync(BaseItem item, User? user, bool substitute, CancellationToken cancellationToken)
     {
         var known = await _inner!.GetPlaybackMediaSources(item, user, false, substitute, cancellationToken).ConfigureAwait(false);
-        return MarkLocal(NeedsProbe(item, known)
-            ? await _inner.GetPlaybackMediaSources(item, user, true, substitute, cancellationToken).ConfigureAwait(false)
-            : known);
+        if (!NeedsProbe(item, known))
+        {
+            return MarkLocal(known);
+        }
+
+        var probed = await _inner.GetPlaybackMediaSources(item, user, true, substitute, cancellationToken).ConfigureAwait(false);
+
+        // Jellyfin reads the item and the versions below it, but not the ones beside or above it.
+        var missed = probed.Where(s => IsRelay(s) && IsUnknown(s)).ToList();
+        foreach (var source in missed)
+        {
+            if (Guid.TryParse(source.Id, out var id) && id != item.Id && BaseItem.LibraryManager?.GetItemById(id) is { IsShortcut: true } version)
+            {
+                await version.RefreshMetadata(
+                    new MetadataRefreshOptions(new DirectoryService(BaseItem.FileSystem)) { EnableRemoteContentProbe = true, MetadataRefreshMode = MetadataRefreshMode.FullRefresh },
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (missed.Count > 0)
+        {
+            probed = await _inner.GetPlaybackMediaSources(item, user, false, substitute, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var source in probed.Where(s => s.Id is not null))
+        {
+            if (IsUnknown(source))
+            {
+                _failed[source.Id] = DateTime.UtcNow;
+            }
+            else
+            {
+                _failed.TryRemove(source.Id, out _);
+            }
+        }
+
+        return MarkLocal(probed);
     }
 
     private bool NeedsProbe(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
@@ -75,23 +110,16 @@ public class LocalSourceProxy : DispatchProxy
             return true;
         }
 
-        var unknown = sources.Where(s => s.MediaStreams?.Any(m => m.Type == MediaStreamType.Video) != true).Select(s => s.Id).ToList();
-        if (unknown.Count == 0)
-        {
-            return false;
-        }
-
+        var unknown = sources.Where(IsUnknown).Select(s => s.Id).ToList();
         // Always probe for the version that plays. One broken other version must not slow down every start.
         var now = DateTime.UtcNow;
-        var isDue = unknown.Contains(item.Id.ToString("N"), StringComparer.OrdinalIgnoreCase)
-            || unknown.Any(id => !_probed.TryGetValue(id, out var last) || now - last > _probeRetryInterval);
-        if (isDue)
-        {
-            unknown.ForEach(id => _probed[id] = now);
-        }
-
-        return isDue;
+        return unknown.Contains(item.Id.ToString("N"), StringComparer.OrdinalIgnoreCase)
+            || unknown.Any(id => !_failed.TryGetValue(id, out var last) || now - last > _probeRetryInterval);
     }
+
+    // A refresh of the item without a probe wipes the length and sets the container back to strm, but keeps the streams.
+    private static bool IsUnknown(MediaSourceInfo source)
+        => source.MediaStreams?.Any(m => m.Type == MediaStreamType.Video) != true || string.Equals(source.Container, "strm", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsRelay(MediaSourceInfo? source) => source is not null && RelayController.IsRelayPath(source.Path);
 

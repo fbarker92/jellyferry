@@ -15,6 +15,8 @@ namespace Jellyferry.Core.Browse;
 /// </summary>
 public sealed class ReleaseAdder : IDisposable
 {
+    private const int MaxAttempts = 5;
+
     private readonly IDebridAdder _debrid;
     private readonly ReleaseSearch _search;
     private readonly TorrentFetcher _fetcher;
@@ -77,15 +79,125 @@ public sealed class ReleaseAdder : IDisposable
         => List().Where(a => a.State != TorrentState.Failed).ToDictionary(a => a.TorrentId, a => a.Pick, StringComparer.Ordinal);
 
     /// <summary>
+    /// Adds the release with the most seeders for each resolution. If one is refused, the next one follows.
+    /// </summary>
+    /// <param name="query">What to look for.</param>
+    /// <param name="resolutions">The wanted resolutions. The first one falls back to others, the rest are added only if they exist.</param>
+    /// <param name="library">The library for the title, or null to leave an earlier choice as it is.</param>
+    /// <param name="tried">Releases to leave out.</param>
+    /// <param name="isPreferred">Whether the release should play instead of the ones that are there.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What was added.</returns>
+    public async Task<IReadOnlyList<AddedRelease>> AddBestAsync(
+        ReleaseQuery query,
+        IReadOnlyList<int> resolutions,
+        LibraryChoice? library,
+        IReadOnlyList<string> tried,
+        bool isPreferred,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(resolutions);
+        var result = await _search.FindAsync(query, cancellationToken).ConfigureAwait(false);
+        var open = result.Releases.Where(r => !tried.Contains(_search.Get(r.Id).Release.Key)).ToList();
+        var added = new List<AddedRelease>();
+        Exception? problem = null;
+        foreach (var resolution in resolutions.Distinct())
+        {
+            var used = tried.ToList();
+            foreach (var release in ReleasePicker.Rank(open, resolution, added.Count > 0 || resolution != resolutions[0]).Take(MaxAttempts))
+            {
+                used.Add(_search.Get(release.Id).Release.Key);
+                try
+                {
+                    var request = new ReleaseRequest(query.Title.Id, query.Season, query.Episode, resolution, true, used);
+                    added.Add(await AddAsync(release.Id, library, request, isPreferred, cancellationToken).ConfigureAwait(false));
+                    break;
+                }
+                catch (Exception ex) when (ex is BrowseException or DebridException { IsRefused: true })
+                {
+                    problem = ex;
+                }
+            }
+        }
+
+        return added.Count > 0 ? added
+            : throw new BrowseException(problem is not null ? "None of the releases could be added. " + problem.Message
+                : result.Problems.Count > 0 ? string.Join(' ', result.Problems)
+                : tried.Count > 0 ? "There is no other release."
+                : "No releases found." + (query.Title.IsShow ? " Try the whole season or another episode." : string.Empty));
+    }
+
+    /// <summary>
+    /// Adds another release for what an earlier one was added for.
+    /// </summary>
+    /// <param name="torrentId">The torrent ID of the earlier one.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What was added.</returns>
+    public async Task<AddedRelease> AddAnotherAsync(string torrentId, CancellationToken cancellationToken)
+    {
+        AddedRelease? earlier;
+        lock (_lock)
+        {
+            earlier = Load().GetValueOrDefault(torrentId);
+        }
+
+        if (earlier?.Request is not { } request)
+        {
+            throw new BrowseException("Jellyferry does not know what this release was added for. Look the title up again.");
+        }
+
+        // Everything that was tried for the same thing, also by hand.
+        var tried = List().Where(a => a.Request is { } r && (r.TitleId, r.Season, r.Episode) == (request.TitleId, request.Season, request.Episode))
+            .SelectMany(a => a.Request!.Tried).Distinct().ToList();
+        return (await AddBestAsync(CreateQuery(earlier.Pick, request), [request.Resolution], null, tried, true, cancellationToken).ConfigureAwait(false))[0];
+    }
+
+    /// <summary>
+    /// Finds when a user changed to a torrent.
+    /// </summary>
+    /// <param name="torrentId">The torrent ID.</param>
+    /// <returns>The time, or null.</returns>
+    public DateTimeOffset? GetPreferred(string torrentId)
+    {
+        lock (_lock)
+        {
+            return Load().GetValueOrDefault(torrentId)?.Preferred;
+        }
+    }
+
+    /// <summary>
     /// Adds a release from an earlier search.
     /// </summary>
     /// <param name="releaseId">The ID from the search result.</param>
     /// <param name="library">The library for the title, or null to leave an earlier choice as it is.</param>
+    /// <param name="isPreferred">Whether the release should play instead of the ones that are there.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What was added.</returns>
-    public async Task<AddedRelease> AddAsync(string releaseId, LibraryChoice? library, CancellationToken cancellationToken)
+    public Task<AddedRelease> AddAsync(string releaseId, LibraryChoice? library, bool isPreferred, CancellationToken cancellationToken)
     {
         var (release, query) = _search.Get(releaseId);
+        var resolution = ReleasePicker.ReadResolution(ReleaseMatcher.MatchName(release.Name)?.Quality);
+        return AddAsync(releaseId, library, new ReleaseRequest(query.Title.Id, query.Season, query.Episode, resolution, false, [release.Key]), isPreferred, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+        _adding.Dispose();
+    }
+
+    private static bool IsOpen(AddedRelease added) => added.State is TorrentState.Working or TorrentState.WaitingForSelection;
+
+    private static ReleaseQuery CreateQuery(PickedTitle pick, ReleaseRequest request)
+        => new(new CatalogTitle(request.TitleId, pick.IsShow, pick.Title, pick.Year, null, null, []), request.Season, request.Episode);
+
+    private async Task<AddedRelease> AddAsync(string releaseId, LibraryChoice? library, ReleaseRequest request, bool isPreferred, CancellationToken cancellationToken)
+    {
+        var (release, query) = _search.Get(releaseId);
+        DateTimeOffset? preferred = isPreferred ? DateTimeOffset.UtcNow : null;
         var pick = new PickedTitle(query.Title.Name, query.Title.Year, query.Title.IsShow, query.Season, query.Episode);
 
         // One at a time, so a double click cannot add a release twice.
@@ -106,22 +218,31 @@ public sealed class ReleaseAdder : IDisposable
 
                 if (earlier is not null)
                 {
-                    if (SetLibrary() && earlier.State == TorrentState.Ready)
+                    var isMoved = SetLibrary();
+                    if (isPreferred)
+                    {
+                        Update(known, a => a with { Preferred = preferred });
+                    }
+
+                    if (isMoved && earlier.State == TorrentState.Ready)
                     {
                         _onReady();
                     }
 
-                    return earlier;
+                    if (earlier.State != TorrentState.Failed)
+                    {
+                        return earlier;
+                    }
                 }
 
-                added = new AddedRelease(known, release.Name, pick, DateTimeOffset.UtcNow, TorrentState.Working, 0, null, false);
+                added = new AddedRelease(known, release.Name, pick, DateTimeOffset.UtcNow, TorrentState.Working, 0, null, false, request, preferred);
             }
             else
             {
                 var id = file is not null
                     ? await _debrid.AddFileAsync(file, cancellationToken).ConfigureAwait(false)
                     : await _debrid.AddMagnetAsync(magnet!, cancellationToken).ConfigureAwait(false);
-                added = new AddedRelease(id, release.Name, pick, DateTimeOffset.UtcNow, TorrentState.Working, 0, null, true);
+                added = new AddedRelease(id, release.Name, pick, DateTimeOffset.UtcNow, TorrentState.Working, 0, null, true, request, preferred);
             }
 
             SetLibrary();
@@ -136,16 +257,6 @@ public sealed class ReleaseAdder : IDisposable
 
         bool SetLibrary() => _sorter.Set(new LibraryTitle(pick.IsShow, pick.Title, pick.Year), library, query.Title.IsAnime);
     }
-
-    /// <inheritdoc />
-    public void Dispose()
-    {
-        _stop.Cancel();
-        _stop.Dispose();
-        _adding.Dispose();
-    }
-
-    private static bool IsOpen(AddedRelease added) => added.State is TorrentState.Working or TorrentState.WaitingForSelection;
 
     private void Follow()
     {
@@ -218,18 +329,18 @@ public sealed class ReleaseAdder : IDisposable
                     await FailAsync(added, "Real-Debrid could not fetch this release. Choose another one.", cancellationToken).ConfigureAwait(false);
                     break;
                 case TorrentState.Ready:
-                    Save(added with { State = TorrentState.Ready, Percent = 100 });
+                    Update(added.TorrentId, a => a with { State = TorrentState.Ready, Percent = 100 });
                     _logger.LogInformation("Added torrent {TorrentId} is ready", added.TorrentId);
                     _onReady();
                     break;
                 default:
-                    Save(added with { Percent = progress.Percent });
+                    Update(added.TorrentId, a => a with { Percent = progress.Percent });
                     break;
             }
         }
         catch (DebridException ex) when (ex.IsMissing)
         {
-            Save(added with { State = TorrentState.Failed, Problem = "It was removed from the Real-Debrid account." });
+            Update(added.TorrentId, a => a with { State = TorrentState.Failed, Problem = "It was removed from the Real-Debrid account." });
         }
         catch (DebridException ex)
         {
@@ -245,7 +356,21 @@ public sealed class ReleaseAdder : IDisposable
             await _debrid.DeleteAsync(added.TorrentId, cancellationToken).ConfigureAwait(false);
         }
 
-        Save(added with { State = TorrentState.Failed, Problem = problem });
+        Update(added.TorrentId, a => a with { State = TorrentState.Failed, Problem = problem });
+        if (added.Request is not { IsAutomatic: true } request || request.Tried.Count >= MaxAttempts)
+        {
+            return;
+        }
+
+        try
+        {
+            await AddBestAsync(CreateQuery(added.Pick, request), [request.Resolution], null, request.Tried, added.Preferred is not null, cancellationToken).ConfigureAwait(false);
+            Update(added.TorrentId, a => a with { Problem = "This release did not work, so another one was added." });
+        }
+        catch (Exception ex) when (ex is BrowseException or DebridException)
+        {
+            _logger.LogWarning("Found no replacement for failed torrent {TorrentId}: {Reason}", added.TorrentId, ex.Message);
+        }
     }
 
     private Dictionary<string, AddedRelease> Load()
@@ -264,6 +389,14 @@ public sealed class ReleaseAdder : IDisposable
         }
 
         return _added;
+    }
+
+    private void Update(string torrentId, Func<AddedRelease, AddedRelease> change)
+    {
+        lock (_lock)
+        {
+            Save(change(Load()[torrentId]));
+        }
     }
 
     private void Save(AddedRelease added)

@@ -233,6 +233,7 @@ public sealed class RealDebridProvider : IDebridProvider, IDebridAdder, IDisposa
                     CultureInfo.InvariantCulture,
                     $"Real-Debrid refused the request (HTTP {(int)response.StatusCode}, error code {code?.ToString(CultureInfo.InvariantCulture) ?? "none"})."))
                 {
+                    IsRefused = code is 29 or 30 or 35,
                     IsMissing = response.StatusCode == HttpStatusCode.NotFound,
                     IsTransient = code is { } known ? _transientErrors.Contains(known) : (int)response.StatusCode >= 500
                 };

@@ -14,4 +14,6 @@ namespace Jellyferry.Core.Browse;
 /// <param name="Percent">The progress in percent.</param>
 /// <param name="Problem">Why it failed.</param>
 /// <param name="IsOurs">Whether Jellyferry added the torrent, rather than finding it in the account.</param>
-public sealed record AddedRelease(string TorrentId, string Name, PickedTitle Pick, DateTimeOffset Added, TorrentState State, double Percent, string? Problem, bool IsOurs);
+/// <param name="Request">What it was added for. Null for releases from before version 0.6.</param>
+/// <param name="Preferred">When a user changed to this release. The latest one plays first.</param>
+public sealed record AddedRelease(string TorrentId, string Name, PickedTitle Pick, DateTimeOffset Added, TorrentState State, double Percent, string? Problem, bool IsOurs, ReleaseRequest? Request = null, DateTimeOffset? Preferred = null);

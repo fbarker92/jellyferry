@@ -93,6 +93,17 @@ public sealed partial class TitleSorter
     }
 
     /// <summary>
+    /// Finds the title that a file or folder of the library belongs to.
+    /// </summary>
+    /// <param name="path">The path in the library folder.</param>
+    /// <returns>The title, or null.</returns>
+    public LibraryTitle? FindByPath(string path)
+    {
+        var folder = LibraryPlan.GetTitleFolder(path);
+        return List().FirstOrDefault(t => t.Folder + "/" + LibraryPlan.ToFolderName(t.Title.Name, t.Title.Year) == folder)?.Title;
+    }
+
+    /// <summary>
     /// Remembers the user's choice.
     /// </summary>
     /// <param name="title">The title.</param>
@@ -232,7 +243,7 @@ public sealed partial class TitleSorter
         var answers = new HashSet<bool>();
         foreach (var item in (sameYear.Count > 0 ? sameYear : found).Take(4))
         {
-            answers.Add((await _catalog.GetTitleAsync(title.IsShow, item.Id, cancellationToken).ConfigureAwait(false)).IsAnime);
+            answers.Add((await _catalog.GetTitleAsync(title.IsShow, item.Id, cancellationToken).ConfigureAwait(false)).IsAnime == true);
         }
 
         return answers.Count == 1 ? answers.Single() : null;

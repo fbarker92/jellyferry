@@ -9,4 +9,10 @@ namespace Jellyferry.Core.Browse;
 /// <param name="Size">The size in bytes, if known.</param>
 /// <param name="Seeders">The number of seeders, if known.</param>
 /// <param name="Source">The source's display name.</param>
-public sealed record FoundRelease(string Id, string Name, string Quality, long? Size, int? Seeders, string Source);
+public sealed record FoundRelease(string Id, string Name, string Quality, long? Size, int? Seeders, string Source)
+{
+    /// <summary>
+    /// Gets the resolution in lines, or 0 if it is not known.
+    /// </summary>
+    public int Resolution => ReleasePicker.ReadResolution(Quality);
+}

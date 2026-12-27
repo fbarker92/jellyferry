@@ -104,6 +104,15 @@ public static class LibraryPlan
     }
 
     /// <summary>
+    /// Gets the name of a title's folder.
+    /// </summary>
+    /// <param name="title">The title.</param>
+    /// <param name="year">The year.</param>
+    /// <returns>The name.</returns>
+    internal static string ToFolderName(string title, int? year)
+        => ToFileName(title) + (year is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" ({year})"));
+
+    /// <summary>
     /// Reduces a title to what stays the same when it is spelled differently.
     /// </summary>
     /// <param name="title">The title.</param>
@@ -179,9 +188,6 @@ public static class LibraryPlan
     }
 
     private static bool IsShowPath(string path) => path.Split('/')[0] is ShowsFolder or AnimeFolder;
-
-    private static string ToFolderName(string title, int? year)
-        => ToFileName(title) + (year is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" ({year})"));
 
     private static LibraryTitle ChooseName(IEnumerable<MediaMatch> matches, int? year, HashSet<(bool IsShow, string Folder)> existing)
     {

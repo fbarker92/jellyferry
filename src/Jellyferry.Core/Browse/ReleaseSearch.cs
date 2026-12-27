@@ -57,7 +57,7 @@ public sealed class ReleaseSearch
             .GroupBy(r => r.InfoHash ?? r.Link!.AbsoluteUri, StringComparer.Ordinal)
             .Select(g => g.MaxBy(r => r.Seeders ?? -1)!)
             .Select(r => (Release: r, Quality: ReleaseMatcher.MatchName(r.Name)?.Quality ?? string.Empty))
-            .OrderByDescending(r => ReadLines(r.Quality))
+            .OrderByDescending(r => ReleasePicker.ReadResolution(r.Quality))
             .ThenByDescending(r => r.Release.Seeders ?? -1)
             .Take(MaxReleases)
             .Select(r => new FoundRelease(Remember(r.Release, query), r.Release.Name, r.Quality, r.Release.Size, r.Release.Seeders, r.Release.Source))
@@ -74,10 +74,6 @@ public sealed class ReleaseSearch
         => _found.TryGetValue(id, out var found) && found.Expires > _time.GetUtcNow()
             ? (found.Release, found.Query)
             : throw new BrowseException("This search is too old. Search again, then add the release.");
-
-    // The number of lines in "2160p BluRay", so better pictures come first.
-    private static int ReadLines(string quality)
-        => int.TryParse(string.Concat(quality.TakeWhile(char.IsAsciiDigit)), out var lines) ? lines : 0;
 
     private string Remember(Release release, ReleaseQuery query)
     {

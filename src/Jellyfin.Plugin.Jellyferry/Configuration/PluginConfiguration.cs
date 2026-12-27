@@ -26,6 +26,22 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool ShowCloud { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets the resolution in lines for everyone without a rule.
+    /// </summary>
+    public int DefaultResolution { get; set; } = 1080;
+
+    /// <summary>
+    /// Gets or sets the devices and users that prefer another resolution.
+    /// </summary>
+    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Jellyfin saves the settings as XML.")]
+    public ResolutionRule[] ResolutionRules { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets a value indicating whether Jellyfin's web client gets a "Change source" menu entry.
+    /// </summary>
+    public bool ShowChangeSource { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the most connections open to the debrid service at once. Read when Jellyfin starts.
     /// </summary>
     public int MaxConnections { get; set; } = RelayOptions.DefaultMaxConnections;

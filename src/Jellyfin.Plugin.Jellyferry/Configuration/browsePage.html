@@ -53,8 +53,10 @@
                             <div class="jf-bar">
                                 <select class="emby-select emby-select-withcolor jf-season" aria-label="Season"></select>
                                 <select class="emby-select emby-select-withcolor jf-episode" aria-label="Episode"></select>
-                                <button is="emby-button" type="button" class="raised button-submit emby-button jf-find"><span>Find releases</span></button>
+                                <button is="emby-button" type="button" class="raised button-submit emby-button jf-add"><span>Add</span></button>
+                                <button is="emby-button" type="button" class="raised emby-button jf-find"><span>Choose a release</span></button>
                             </div>
+                            <p class="jf-dim">Add takes the release with the most seeders in your default resolution.</p>
                         </div>
                     </div>
                     <div class="jf-bar">
@@ -236,7 +238,7 @@
                         seasons.sort(function (a, b) { return (a || 9999) - (b || 9999); });
                         get('season').replaceChildren.apply(get('season'), seasons.map(function (s) { return new Option(s ? 'Season ' + s : 'Specials', s); }));
                         get('season').hidden = get('episode').hidden = !title.IsShow;
-                        get('find').disabled = title.IsShow && !seasons.length;
+                        get('add').disabled = get('find').disabled = title.IsShow && !seasons.length;
                         if (get('find').disabled) { get('message').textContent = 'The catalogue lists no episodes for this show yet.'; }
                         fillEpisodes();
                         scroll = window.scrollY;
@@ -264,17 +266,37 @@
                     ].filter(Boolean).join(' · ');
                 }
 
-                function findReleases() {
-                    var current = title;
-                    var id = ++request;
-                    get('releases').replaceChildren();
-                    get('message').textContent = 'Searching your sources…';
+                function getPart() {
                     var query = { shows: title.IsShow };
                     if (title.IsShow) {
                         query.season = get('season').value;
                         if (get('episode').value) { query.episode = get('episode').value; }
                     }
-                    call('Browse/Titles/' + title.Id + '/Releases', query).then(function (result) {
+                    return query;
+                }
+
+                function addBest() {
+                    var current = title;
+                    var query = getPart();
+                    query.library = get('target').value;
+                    request++;
+                    get('releases').replaceChildren();
+                    get('add').disabled = true;
+                    get('message').textContent = 'Looking for the best release…';
+                    call('Browse/Titles/' + title.Id + '/Add', query, 'POST').then(function (added) {
+                        if (current === title) { get('message').textContent = 'Added ' + added.map(function (a) { return a.Name; }).join(' and ') + '.'; }
+                        loadAdded();
+                    }).catch(function (error) {
+                        if (current === title) { get('message').textContent = error.message; }
+                    }).then(function () { if (current === title) { get('add').disabled = false; } });
+                }
+
+                function findReleases() {
+                    var current = title;
+                    var id = ++request;
+                    get('releases').replaceChildren();
+                    get('message').textContent = 'Searching your sources…';
+                    call('Browse/Titles/' + title.Id + '/Releases', getPart()).then(function (result) {
                         if (id !== request || current !== title) { return; }
                         var problems = result.Problems.join(' ');
                         get('message').textContent = result.Releases.length ? problems
@@ -306,7 +328,7 @@
 
                 function stateText(added) {
                     switch (added.State) {
-                        case 'Ready': case 2: return 'Ready. It appears in your library after the next sync, usually within two minutes.';
+                        case 'Ready': case 2: return 'Ready. It appears in your library in a moment, usually within a minute.';
                         case 'Failed': case 3: return added.Problem;
                         default: return added.Percent > 0 ? 'Real-Debrid is fetching it: ' + Math.round(added.Percent) + '%' : 'Waiting for Real-Debrid';
                     }
@@ -323,6 +345,16 @@
                             var part = pick.IsShow ? ', season ' + pick.Season + (pick.Episode ? ' episode ' + pick.Episode : '') : pick.Year ? ' (' + pick.Year + ')' : '';
                             text.append(element('div', '', pick.Title + part), element('div', 'jf-dim', added.Name), element('div', 'jf-dim', stateText(added)));
                             row.appendChild(text);
+                            if (added.Request) {
+                                var another = button('Try another', function () {
+                                    another.disabled = true;
+                                    call('Browse/Added/' + added.TorrentId + '/Another', null, 'POST').then(loadAdded).catch(function (error) {
+                                        another.disabled = false;
+                                        text.lastChild.textContent = error.message;
+                                    });
+                                });
+                                row.appendChild(another);
+                            }
                             return row;
                         }));
                         var open = list.some(function (a) { return ['Working', 'WaitingForSelection', 0, 1].indexOf(a.State) >= 0; });
@@ -337,6 +369,7 @@
                 get('kind').addEventListener('change', function () { loadTitles(false); });
                 get('more').addEventListener('click', function () { loadTitles(true); });
                 get('season').addEventListener('change', fillEpisodes);
+                get('add').addEventListener('click', addBest);
                 get('find').addEventListener('click', findReleases);
                 get('back').addEventListener('click', function () {
                     request++;

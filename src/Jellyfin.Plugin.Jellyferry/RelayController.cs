@@ -53,6 +53,14 @@ public class RelayController : ControllerBase
         => path?.Contains(StreamPath, StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
+    /// Reads the file ID from a relay URL.
+    /// </summary>
+    /// <param name="path">The path or URL of a media source.</param>
+    /// <returns>The file ID, or null.</returns>
+    internal static string? GetFileId(string? path)
+        => IsRelayPath(path) ? path![(path!.IndexOf(StreamPath, StringComparison.OrdinalIgnoreCase) + StreamPath.Length)..].Split('?')[0] : null;
+
+    /// <summary>
     /// Streams a file to Jellyfin itself or its ffmpeg process.
     /// </summary>
     /// <param name="fileId">The file ID.</param>

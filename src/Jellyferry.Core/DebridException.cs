@@ -44,6 +44,11 @@ public class DebridException : Exception
     public bool IsMissing { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the service refuses this one torrent, so another one may work.
+    /// </summary>
+    public bool IsRefused { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether the torrent can never be streamed, so asking again is pointless.
     /// </summary>
     public bool IsUnplayable { get; init; }

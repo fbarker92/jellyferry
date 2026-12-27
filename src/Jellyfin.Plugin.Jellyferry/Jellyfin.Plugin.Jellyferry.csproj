@@ -8,6 +8,6 @@
     <ProjectReference Include="../Jellyferry.Core/Jellyferry.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Configuration/*.html" />
+    <EmbeddedResource Include="Configuration/*.html;Configuration/*.js" />
   </ItemGroup>
 </Project>

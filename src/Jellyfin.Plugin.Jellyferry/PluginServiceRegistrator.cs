@@ -13,6 +13,7 @@ using MediaBrowser.Controller.Drawing;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Model.Tasks;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -75,6 +76,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             TimeProvider.System,
             services.GetRequiredService<ILogger<TitleSorter>>()));
         serviceCollection.AddSingleton<LibraryFolders>();
+        serviceCollection.AddSingleton(_ => new Resolutions(() => GetPlugin().Configuration));
+        serviceCollection.AddSingleton<IStartupFilter>(_ => new WebScriptFilter(() => Plugin.Instance?.Configuration.ShowChangeSource == true));
         serviceCollection.AddSingleton(services => new ReleaseAdder(
             services.GetRequiredService<RealDebridProvider>(),
             services.GetRequiredService<ReleaseSearch>(),
