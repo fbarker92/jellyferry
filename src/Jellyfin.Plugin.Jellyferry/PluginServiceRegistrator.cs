@@ -75,6 +75,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             TimeSpan.FromMilliseconds(250),
             TimeProvider.System,
             services.GetRequiredService<ILogger<TitleSorter>>()));
+        serviceCollection.AddSingleton(services => new TitleFixer(
+            Path.Combine(GetPlugin().DataFolderPath, "fixes.json"),
+            services.GetRequiredService<ILogger<TitleFixer>>()));
         serviceCollection.AddSingleton<LibraryFolders>();
         serviceCollection.AddSingleton(_ => new Resolutions(() => GetPlugin().Configuration));
         serviceCollection.AddSingleton<IStartupFilter>(_ => new WebScriptFilter(() => Plugin.Instance?.Configuration.ShowChangeSource == true));

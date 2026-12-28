@@ -59,7 +59,7 @@ public sealed partial class TitleSorter
     };
 
     /// <summary>
-    /// Lists the titles that are in the library.
+    /// Lists the titles that are in the account, also the hidden ones.
     /// </summary>
     /// <returns>The titles by name.</returns>
     public IReadOnlyList<SortedTitle> List()
@@ -109,13 +109,14 @@ public sealed partial class TitleSorter
     /// <param name="title">The title.</param>
     /// <param name="choice">The library, or null to leave it as it is.</param>
     /// <param name="isAnime">Whether the title is anime, or null if the caller does not know.</param>
+    /// <param name="isWanted">Whether it should be in the library, or null to leave that as it is.</param>
     /// <returns>Whether anything changed.</returns>
-    public bool Set(LibraryTitle title, LibraryChoice? choice, bool? isAnime = null)
+    public bool Set(LibraryTitle title, LibraryChoice? choice, bool? isAnime = null, bool? isWanted = null)
     {
         lock (_lock)
         {
             var old = Find(title) ?? new SortedTitle(title, LibraryChoice.Automatic, null, null, null);
-            var changed = old with { Title = title, Choice = choice ?? old.Choice, IsAnime = isAnime ?? old.IsAnime, CheckAgain = isAnime is null ? old.CheckAgain : null };
+            var changed = old with { Title = title, Choice = choice ?? old.Choice, IsAnime = isAnime ?? old.IsAnime, CheckAgain = isAnime is null ? old.CheckAgain : null, IsWanted = isWanted ?? old.IsWanted };
             if (changed == old && Load().ContainsKey(GetKey(title)))
             {
                 return false;
@@ -196,18 +197,33 @@ public sealed partial class TitleSorter
     }
 
     /// <summary>
-    /// Remembers which titles are in the library.
+    /// Decides whether a title is in the library.
+    /// </summary>
+    /// <param name="title">The title.</param>
+    /// <param name="isPicked">Whether somebody added it in the browser.</param>
+    /// <param name="onlyPicked">Whether everything else is left out.</param>
+    /// <returns>Whether it is shown.</returns>
+    public bool IsShown(LibraryTitle title, bool isPicked, bool onlyPicked) => Find(title)?.IsWanted ?? (isPicked || !onlyPicked);
+
+    /// <summary>
+    /// Remembers which titles are in the account, and which of them in the library.
     /// </summary>
     /// <param name="folders">The folder of each title.</param>
-    public void SetLibrary(IReadOnlyDictionary<LibraryTitle, string> folders)
+    /// <param name="hidden">The titles that are left out of the library.</param>
+    /// <param name="picked">The titles that somebody added in the browser.</param>
+    public void SetLibrary(IReadOnlyDictionary<LibraryTitle, string> folders, IReadOnlySet<LibraryTitle> hidden, IReadOnlySet<LibraryTitle> picked)
     {
         ArgumentNullException.ThrowIfNull(folders);
+        ArgumentNullException.ThrowIfNull(hidden);
+        ArgumentNullException.ThrowIfNull(picked);
         lock (_lock)
         {
             var found = folders.Select(f =>
             {
                 var known = Find(f.Key) ?? new SortedTitle(f.Key, LibraryChoice.Automatic, null, null, null);
-                return known with { Title = f.Key, Folder = f.Value };
+
+                // Remembered here too, so a picked title stays even if the list of additions is lost.
+                return known with { Title = f.Key, Folder = f.Value, IsWanted = known.IsWanted ?? (picked.Contains(f.Key) ? true : null), IsShown = !hidden.Contains(f.Key) };
             }).ToList();
             var updated = Load().Values.Select(t => t with { Folder = null }).ToDictionary(t => GetKey(t.Title), StringComparer.Ordinal);
             foreach (var (title, old) in found.Select(t => (t, Find(t.Title))))
@@ -259,7 +275,8 @@ public sealed partial class TitleSorter
                 Load().Remove(GetKey(old.Title));
             }
 
-            Load()[GetKey(title)] = new SortedTitle(title, old?.Choice ?? LibraryChoice.Automatic, isAnime, isGuess ? _time.GetUtcNow() + _checkInterval : null, old?.Folder);
+            old ??= new SortedTitle(title, LibraryChoice.Automatic, null, null, null);
+            Load()[GetKey(title)] = old with { Title = title, IsAnime = isAnime, CheckAgain = isGuess ? _time.GetUtcNow() + _checkInterval : null };
             Save();
         }
     }

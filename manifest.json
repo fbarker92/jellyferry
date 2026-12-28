@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.7.0.0",
+        "changelog": "Choose what Jellyfin shows: everything in your Real-Debrid account or only what you pick. Hide titles, fix wrong matches and sort files that were not recognised. Fixes removed titles that stayed in the library. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.7.0/jellyferry_0.7.0.0.zip",
+        "checksum": "3a50e53096e6119d0b0ccba06bf6a539",
+        "timestamp": "2026-12-28T12:13:17Z"
+      },
+      {
         "version": "0.6.0.0",
         "changelog": "Add takes the best release by itself, with a default resolution for everyone, a user or a device. Change the source of a title from its menu or while it plays in the web client. Fixes playback of newly added versions. Tested only against a fake debrid server.",
         "targetAbi": "12.4.0.0",

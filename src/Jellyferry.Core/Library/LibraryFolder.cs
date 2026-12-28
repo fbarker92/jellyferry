@@ -11,6 +11,9 @@ namespace Jellyferry.Core.Library;
 /// </summary>
 public sealed partial class LibraryFolder
 {
+    private const string NoteName = "About this folder.txt";
+    private const string Note = "Jellyferry manages this folder. Keep this file: Jellyfin does not notice when the last title leaves an empty folder.";
+
     private readonly string _root;
 
     /// <summary>
@@ -83,6 +86,13 @@ public sealed partial class LibraryFolder
         foreach (var folder in LibraryPlan.TopFolders)
         {
             Directory.CreateDirectory(Path.Combine(_root, folder));
+
+            // Jellyfin skips a library folder that is empty, so the last title would stay in it for ever.
+            var note = Path.Combine(_root, folder, NoteName);
+            if (!File.Exists(note))
+            {
+                File.WriteAllText(note, Note);
+            }
         }
     }
 

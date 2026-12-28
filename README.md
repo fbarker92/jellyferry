@@ -5,7 +5,7 @@ stream through your Jellyfin server. The debrid service sees only the server, an
 receive an API key or a direct link.
 
 **Status: early development.** Playback and library sync work. You can browse for
-titles as an administrator. There is no page for fixing wrong matches yet, and testing with real Real-Debrid accounts has been limited.
+titles, hide them and fix wrong matches as an administrator. Testing with real Real-Debrid accounts has been limited.
 
 ## Before you use it
 
@@ -35,11 +35,11 @@ restart.
 - The first sync asks Real-Debrid about each torrent once, about two per second. Later syncs only ask
   about new ones.
 - Several versions of a movie or episode become one title with a version picker.
-- A title is removed only after two complete syncs in a row without its torrent. If Real-Debrid is down or
+- A title is removed only after two complete syncs in a row, at least 15 minutes apart, without its torrent. If Real-Debrid is down or
   sends an incomplete list, nothing is removed.
-- Titles come from the release names. The Jellyfin log lists the files that sync could not recognise.
+- Titles come from the release names. You can correct wrong ones, see below.
 - Jellyfin reads a video's details the first time someone plays it, so that first start is slower.
-- The two folders hold only small `.strm` files. Each contains a signed link that works only on the server
+- The folders hold small `.strm` files and a note. Each `.strm` file contains a signed link that works only on the server
   itself. Sync never changes other files in there.
 
 ## Browse for titles
@@ -58,6 +58,25 @@ Jellyferry comes with no release sources. To connect your own, put their address
 Add only what you have the right to. Titles and posters come from Cinemeta, Stremio's public catalogue:
 your server sends it your searches, and your browser loads the posters from its image server. Release
 sources see only your server.
+
+## Choose what is shown
+
+The settings offer two modes. **Everything in the account** is the default. With **Only what I pick**, Jellyfin
+shows the titles you added on the browse page and those you choose to show. New titles from elsewhere start hidden.
+
+**Your titles** on the browse page lists the whole account. **Hide** takes a title out of Jellyfin at the next sync
+and **Show** brings it back. Your torrents are never deleted. In our tests, watched status survived both.
+
+## Fix a wrong match
+
+If a title is wrong, press **Fix match** next to it under **Your titles**. Search for the right title, or type it with
+its year, then save. If you leave all files ticked, releases that turn up later with the same wrong name are corrected
+too. You can also tick only some files, and change their season and episode. **Undo fix** goes back to what the names say.
+
+Files whose names say too little are counted above the list. **Sort them** lets you give them a title.
+
+This corrects which title Jellyferry sees. If Jellyfin shows the wrong poster for a right title, use **Identify** in
+Jellyfin.
 
 ## Resolution per device
 
@@ -92,7 +111,7 @@ Jellyferry counts a title as anime if it is animation and Japan is its first cou
 your titles in Cinemeta, but only once an anime folder is in a library. A title that Cinemeta does not know, or
 that could be either of two titles, counts as anime if its file is named the way fan-subtitled anime is.
 
-To decide yourself, choose the library when you add a release, or later under **Libraries of your titles** on the
+To decide yourself, choose the library when you add a release, or later under **Your titles** on the
 browse page. Your choice always wins, and applies to all episodes and versions of the title.
 
 ## The cloud on posters

@@ -150,7 +150,9 @@ public sealed class ReleaseAdder : IDisposable
         // Everything that was tried for the same thing, also by hand.
         var tried = List().Where(a => a.Request is { } r && (r.TitleId, r.Season, r.Episode) == (request.TitleId, request.Season, request.Episode))
             .SelectMany(a => a.Request!.Tried).Distinct().ToList();
-        return (await AddBestAsync(CreateQuery(earlier.Pick, request), [request.Resolution], null, tried, true, cancellationToken).ConfigureAwait(false))[0];
+        var added = (await AddBestAsync(CreateQuery(earlier.Pick, request), [request.Resolution], null, tried, true, cancellationToken).ConfigureAwait(false))[0];
+        _sorter.Set(new LibraryTitle(added.Pick.IsShow, added.Pick.Title, added.Pick.Year), null, isWanted: true);
+        return added;
     }
 
     /// <summary>
@@ -255,7 +257,7 @@ public sealed class ReleaseAdder : IDisposable
             _adding.Release();
         }
 
-        bool SetLibrary() => _sorter.Set(new LibraryTitle(pick.IsShow, pick.Title, pick.Year), library, query.Title.IsAnime);
+        bool SetLibrary() => _sorter.Set(new LibraryTitle(pick.IsShow, pick.Title, pick.Year), library, query.Title.IsAnime, library is null ? null : true);
     }
 
     private void Follow()

@@ -21,6 +21,11 @@ public class PluginConfiguration : BasePluginConfiguration
     public string[] ReleaseSources { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets a value indicating whether the library holds only titles that somebody chose, instead of the whole account.
+    /// </summary>
+    public bool OnlyPicked { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether titles that stream from the debrid service get a cloud on their pictures.
     /// </summary>
     public bool ShowCloud { get; set; } = true;

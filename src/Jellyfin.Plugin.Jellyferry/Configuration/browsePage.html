@@ -23,6 +23,11 @@
             #JellyferryBrowsePage .jf-row > div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
             #JellyferryBrowsePage .jf-row button { flex: none; }
             #JellyferryBrowsePage .jf-row select { flex: none; width: auto; margin: 0; }
+            #JellyferryBrowsePage .jf-actions { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; justify-content: flex-end; }
+            #JellyferryBrowsePage .jf-row > .jf-actions { flex: 0 1 auto; }
+            #JellyferryBrowsePage .jf-row input[type=checkbox] { flex: none; width: 1.3em; height: 1.3em; }
+            #JellyferryBrowsePage .jf-row > .jf-numbers { flex: none; display: flex; gap: .5em; }
+            #JellyferryBrowsePage .jf-numbers input { width: 5em; }
             #JellyferryBrowsePage .jf-library { margin-top: 2em; }
             #JellyferryBrowsePage .jf-library summary { cursor: pointer; font-size: 1.3em; margin-bottom: .75em; }
             #JellyferryBrowsePage [hidden] { display: none !important; }
@@ -66,14 +71,50 @@
                     <p class="jf-message" role="status"></p>
                     <div class="jf-releases"></div>
                 </div>
+                <div class="jf-fix" hidden>
+                    <p><button is="emby-button" type="button" class="raised emby-button jf-fix-back"><span>Back</span></button></p>
+                    <h2 class="jf-fix-name"></h2>
+                    <h3>1. What is it really?</h3>
+                    <form class="jf-bar jf-fix-form">
+                        <select class="emby-select emby-select-withcolor jf-fix-kind" aria-label="Movie or show">
+                            <option value="false">Movie</option>
+                            <option value="true">Show</option>
+                        </select>
+                        <input class="emby-input jf-fix-search" type="search" maxlength="200" placeholder="Search by title" aria-label="Search for the right title" />
+                        <button is="emby-button" type="submit" class="raised emby-button"><span>Search</span></button>
+                    </form>
+                    <p class="jf-fix-target" role="status"></p>
+                    <div class="jf-fix-results"></div>
+                    <h3>2. Which files?</h3>
+                    <div class="jf-bar">
+                        <label><input type="checkbox" class="jf-fix-all" /> All files</label>
+                        <button is="emby-button" type="button" class="raised emby-button jf-fix-count"><span>Number in order</span></button>
+                        <span class="jf-dim jf-fix-count-note">Counts up from the first ticked file.</span>
+                    </div>
+                    <div class="jf-fix-files"></div>
+                    <p class="jf-fix-message" role="status"></p>
+                    <button is="emby-button" type="button" class="raised button-submit emby-button jf-fix-save"><span>Save</span></button>
+                </div>
                 <div class="jf-added-box" hidden>
                     <h2>Recently added</h2>
                     <div class="jf-added"></div>
                 </div>
                 <details class="jf-library">
-                    <summary>Libraries of your titles</summary>
-                    <p class="jf-dim">Everything Jellyferry has added to Jellyfin. A title moves with all its episodes and versions.</p>
-                    <div class="jf-bar"><input class="emby-input jf-filter" type="search" placeholder="Filter by title" aria-label="Filter by title" /></div>
+                    <summary>Your titles</summary>
+                    <p class="jf-dim">Everything in your Real-Debrid account. Hiding or moving a title covers all its episodes and versions. Nothing is deleted from the account.</p>
+                    <p class="jf-dim jf-mode"></p>
+                    <div class="jf-row jf-unknown" hidden>
+                        <div class="jf-unknown-text"></div>
+                        <button is="emby-button" type="button" class="raised emby-button jf-unknown-fix"><span>Sort them</span></button>
+                    </div>
+                    <div class="jf-bar">
+                        <input class="emby-input jf-filter" type="search" placeholder="Filter by title" aria-label="Filter by title" />
+                        <select class="emby-select emby-select-withcolor jf-shown" aria-label="Which titles to list">
+                            <option value="">All titles</option>
+                            <option value="true">In Jellyfin</option>
+                            <option value="false">Hidden</option>
+                        </select>
+                    </div>
                     <div class="jf-titles"></div>
                     <p class="jf-library-message" role="status"></p>
                 </details>
@@ -84,7 +125,9 @@
                 var page = document.querySelector('#JellyferryBrowsePage');
                 var get = function (name) { return page.querySelector('.jf-' + name); };
                 var maxRows = 100;
-                var library = { Folders: [], Titles: [] };
+                var library = { Folders: [], Titles: [], Unrecognised: [] };
+                var fix = null;
+                var nextSync = 'at the next sync, usually within two minutes.';
                 var titles = [];
                 var title = null;
                 var request = 0;
@@ -157,12 +200,21 @@
 
                 function showLibrary() {
                     var filter = get('filter').value.trim().toLowerCase();
-                    var found = library.Titles.filter(function (t) { return t.Title.Name.toLowerCase().indexOf(filter) >= 0; });
+                    var shown = get('shown').value;
+                    var found = library.Titles.filter(function (t) { 
+                        return t.Title.Name.toLowerCase().indexOf(filter) >= 0 && (!shown || String(t.IsShown) === shown);
+                    });
+                    var unknown = library.Unrecognised.length;
+                    get('unknown').hidden = !unknown;
+                    get('unknown-text').textContent = unknown === 1 ? '1 file has a name that Jellyferry cannot read, so it is not in Jellyfin.'
+                        : unknown + ' files have names that Jellyferry cannot read, so they are not in Jellyfin.';
+                    get('mode').textContent = library.OnlyPicked ? 'The settings show only what you pick, so new titles start hidden.' : '';
                     get('titles').replaceChildren.apply(get('titles'), found.slice(0, maxRows).map(function (item) {
                         var row = element('div', 'jf-row');
                         var text = element('div');
-                        var status = element('div', 'jf-dim', 'In ' + item.Folder);
-                        var name = item.Title.Name + (item.Title.Year ? ' (' + item.Title.Year + ')' : '');
+                        var status = element('div', 'jf-dim', (item.IsShown ? 'In ' + item.Folder : 'Hidden') + (item.IsFixed ? ' · Match corrected' : ''));
+                        status.setAttribute('role', 'status');
+                        var name = nameOf(item.Title);
                         text.append(element('div', '', name), status);
                         var select = element('select', 'emby-select emby-select-withcolor');
                         select.setAttribute('aria-label', 'Library for ' + name);
@@ -171,18 +223,194 @@
                             select.disabled = true;
                             call('Library/Titles', { library: select.value }, 'POST', item.Title).then(function () {
                                 item.Choice = select.value;
-                                status.textContent = 'Saved. It moves at the next sync, usually within two minutes. ' + targetNote(select, item.Title.IsShow, item.IsAnime);
+                                status.textContent = 'Saved. It moves ' + nextSync + ' ' + targetNote(select, item.Title.IsShow, item.IsAnime);
                             }).catch(function (error) {
                                 select.value = item.Choice;
                                 status.textContent = error.message;
                             }).then(function () { select.disabled = false; });
                         });
-                        row.append(text, select);
+                        var actions = element('div', 'jf-actions');
+                        var visibility = button(item.IsShown ? 'Hide' : 'Show', function () {
+                            change(visibility, status, 'Library/Titles/Visibility', { show: !item.IsShown }, item.Title, function () {
+                                item.IsShown = !item.IsShown;
+                                visibility.firstChild.textContent = item.IsShown ? 'Hide' : 'Show';
+                                return item.IsShown ? 'Saved. It appears ' + nextSync : 'Saved. It leaves Jellyfin ' + nextSync;
+                            });
+                        });
+                        actions.append(select, visibility, button('Fix match', function () { openFix(item, status); }));
+                        if (item.IsFixed) {
+                            var undo = button('Undo fix', function () {
+                                change(undo, status, 'Library/Titles/Undo', null, item.Title, function () {
+                                    undo.hidden = true;
+                                    return 'Saved. The files go back to the title in their names ' + nextSync;
+                                });
+                            });
+                            actions.append(undo);
+                        }
+                        actions.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-label', b.textContent + ': ' + name); });
+                        row.append(text, actions);
                         return row;
                     }));
-                    get('library-message').textContent = !library.Titles.length ? 'Nothing yet. Titles are listed after the next sync.'
+                    get('library-message').textContent = !library.Titles.length && !unknown ? 'Nothing yet. Titles are listed after the next sync.'
                         : !found.length ? 'No title matches the filter.'
                         : found.length > maxRows ? 'Showing ' + maxRows + ' of ' + found.length + '. Filter to find the rest.' : '';
+                }
+
+                function nameOf(t) { return t.Name + (t.Year ? ' (' + t.Year + ')' : ''); }
+
+                function change(control, status, path, query, body, done) {
+                    control.disabled = true;
+                    call(path, query, 'POST', body).then(function () { status.textContent = done(); })
+                        .catch(function (error) { status.textContent = error.message; })
+                        .then(function () { control.disabled = false; });
+                }
+
+                // Corrects the files of one title, or the files that were not recognised.
+                function openFix(item, status) {
+                    var start = item ? call('Library/Titles/Files', null, 'POST', item.Title) : Promise.resolve(library.Unrecognised);
+                    start.then(function (files) {
+                        if (!files.length) { throw new Error('The files are listed after the next sync. Reload the page then.'); }
+                        fix = { title: item ? item.Title : null, target: null, isAnime: null, search: 0 };
+                        get('fix-name').textContent = item ? 'Fix match: ' + nameOf(item.Title) : 'Files that were not recognised';
+                        get('fix-kind').value = String(!!item && item.Title.IsShow);
+                        get('fix-search').value = item ? item.Title.Name : '';
+                        get('fix-results').replaceChildren();
+                        get('fix-message').textContent = '';
+                        get('fix-all').checked = !!item;
+                        fix.rows = files.map(function (file) { return fileRow(file, !!item); });
+                        get('fix-files').replaceChildren.apply(get('fix-files'), fix.rows.map(function (r) { return r.row; }));
+                        setTarget(null);
+                        scroll = window.scrollY;
+                        fix.wasDetail = !get('detail').hidden;
+                        showView('fix');
+                        window.scrollTo(0, 0);
+                        if (item) { searchTarget(); } else { get('fix-search').focus(); }
+                    }).catch(function (error) { status.textContent = error.message; });
+                }
+
+                function fileRow(file, isChecked) {
+                    var row = element('div', 'jf-row');
+                    var check = element('input');
+                    var name = file.Path.split('/').pop();
+                    check.type = 'checkbox';
+                    check.checked = isChecked;
+                    check.setAttribute('aria-label', name);
+                    check.addEventListener('change', function () { get('fix-all').checked = fix.rows.every(function (r) { return r.check.checked; }); });
+                    var text = element('div');
+                    text.append(element('div', '', name), element('div', 'jf-dim', file.TorrentName));
+                    var numbers = element('div', 'jf-numbers');
+                    var inputs = [['Season', file.Season, 0], ['Episode', file.Episode, 1]].map(function (n) {
+                        var label = element('label', 'jf-dim', n[0] + ' ');
+                        var input = element('input', 'emby-input');
+                        input.type = 'number';
+                        input.min = n[2];
+                        input.max = 9999;
+                        input.value = n[1] === null || n[1] === undefined ? '' : n[1];
+                        input.addEventListener('input', function () { check.checked = true; });
+                        label.appendChild(input);
+                        numbers.appendChild(label);
+                        return input;
+                    });
+                    row.append(check, text, numbers);
+                    return { id: file.Id, row: row, check: check, numbers: numbers, season: inputs[0], episode: inputs[1] };
+                }
+
+                function setTarget(target, isAnime) {
+                    fix.target = target;
+                    fix.isAnime = isAnime === undefined ? null : isAnime;
+                    get('fix-target').textContent = target ? 'The files become: ' + nameOf(target) : '';
+                    get('fix-save').disabled = !target;
+                    var isShow = get('fix-kind').value === 'true';
+                    get('fix-count').hidden = get('fix-count-note').hidden = !isShow;
+                    fix.rows.forEach(function (r) { r.numbers.hidden = !isShow; });
+                }
+
+                function searchTarget() {
+                    var current = fix;
+                    var id = ++fix.search;
+                    var isShow = get('fix-kind').value === 'true';
+                    var text = get('fix-search').value.trim();
+                    setTarget(null);
+                    get('fix-results').replaceChildren();
+                    if (!text) { return; }
+                    get('fix-target').textContent = 'Searching…';
+                    // The catalogue does not know every title, so the typed one is always offered too.
+                    var typed = /^(.*\S)\s*\((\d{4})\)$/.exec(text);
+                    var own = { IsShow: isShow, Name: typed ? typed[1] : text, Year: typed ? Number(typed[2]) : null };
+                    var ownRow = resultRow('"' + nameOf(own) + '"', 'Exactly as typed. Add the year like this: Title (2004)', function () { setTarget(own); });
+                    call('Browse/Titles', { shows: isShow, search: own.Name }).then(function (list) {
+                        if (current !== fix || id !== fix.search) { return; }
+                        if (!fix.target) { get('fix-target').textContent = list.length ? 'Choose the right title.' : 'The catalogue does not know this title.'; }
+                        get('fix-results').replaceChildren.apply(get('fix-results'), list.slice(0, 8).map(function (found) {
+                            return resultRow(found.Name, found.Year, function () {
+                                var choice = ++fix.search;
+                                get('fix-target').textContent = 'Loading…';
+                                return call('Browse/Titles/' + found.Id, { shows: isShow }).then(function (t) {
+                                    if (current === fix && choice === fix.search) { setTarget({ IsShow: isShow, Name: t.Name, Year: t.Year }, t.IsAnime); }
+                                }).catch(function (error) { get('fix-target').textContent = error.message; });
+                            });
+                        }).concat(ownRow));
+                    }).catch(function (error) {
+                        if (current !== fix || id !== fix.search) { return; }
+                        get('fix-target').textContent = error.message;
+                        get('fix-results').replaceChildren(ownRow);
+                    });
+                }
+
+                function resultRow(name, note, onChoose) {
+                    var row = element('div', 'jf-row');
+                    var text = element('div');
+                    text.append(element('div', '', name), element('div', 'jf-dim', note));
+                    var choose = button('Choose', onChoose);
+                    choose.setAttribute('aria-label', 'Choose ' + name + (note ? ', ' + note : ''));
+                    row.append(text, choose);
+                    return row;
+                }
+
+                function countUp() {
+                    var rows = fix.rows.filter(function (r) { return r.check.checked; });
+                    if (!rows.length) { get('fix-message').textContent = 'Tick the files first.'; return; }
+                    var season = rows[0].season.value || '1';
+                    var episode = Number(rows[0].episode.value) || 1;
+                    rows.forEach(function (r, i) { r.season.value = season; r.episode.value = episode + i; });
+                    get('fix-message').textContent = '';
+                }
+
+                function saveFix() {
+                    var target = fix.target;
+                    var rows = fix.rows.filter(function (r) { return r.check.checked; });
+                    var isBad = target.IsShow && rows.some(function (r) { return !r.season.value || !r.episode.value || !r.season.checkValidity() || !r.episode.checkValidity(); });
+                    if (!rows.length || isBad) {
+                        get('fix-message').textContent = rows.length ? 'Every ticked file needs a season and an episode number.' : 'Tick the files first.';
+                        return;
+                    }
+                    var body = {
+                        Title: fix.title,
+                        Target: target,
+                        IsAnime: fix.isAnime,
+                        Files: rows.map(function (r) {
+                            return { Id: r.id, Season: target.IsShow ? Number(r.season.value) : null, Episode: target.IsShow ? Number(r.episode.value) : null };
+                        })
+                    };
+                    get('fix-save').disabled = true;
+                    call('Library/Fix', null, 'POST', body).then(function () {
+                        closeFix();
+                        get('library-message').textContent = 'Saved. The files move to ' + nameOf(target) + ' ' + nextSync;
+                    }).catch(function (error) {
+                        get('fix-message').textContent = error.message;
+                        get('fix-save').disabled = false;
+                    });
+                }
+
+                function showView(name) {
+                    ['list', 'detail', 'fix'].forEach(function (v) { get(v).hidden = v !== name; });
+                    get('library').hidden = name === 'fix';
+                }
+
+                function closeFix() {
+                    showView(fix.wasDetail ? 'detail' : 'list');
+                    fix = null;
+                    window.scrollTo(0, scroll);
                 }
 
                 function isShows() { return get('kind').value === 'true'; }
@@ -242,8 +470,7 @@
                         if (get('find').disabled) { get('message').textContent = 'The catalogue lists no episodes for this show yet.'; }
                         fillEpisodes();
                         scroll = window.scrollY;
-                        get('list').hidden = true;
-                        get('detail').hidden = false;
+                        showView('detail');
                         window.scrollTo(0, 0);
                     }).catch(function (error) { get('list-message').textContent = error.message; });
                 }
@@ -364,6 +591,14 @@
 
                 get('target').addEventListener('change', showTargetNote);
                 get('filter').addEventListener('input', showLibrary);
+                get('shown').addEventListener('change', showLibrary);
+                get('unknown-fix').addEventListener('click', function () { openFix(null, get('unknown-text')); });
+                get('fix-back').addEventListener('click', closeFix);
+                get('fix-form').addEventListener('submit', function (e) { e.preventDefault(); searchTarget(); });
+                get('fix-kind').addEventListener('change', searchTarget);
+                get('fix-all').addEventListener('change', function () { fix.rows.forEach(function (r) { r.check.checked = get('fix-all').checked; }); });
+                get('fix-count').addEventListener('click', countUp);
+                get('fix-save').addEventListener('click', saveFix);
                 get('library').addEventListener('toggle', function () { if (get('library').open) { loadLibrary(); } });
                 page.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); loadTitles(false); });
                 get('kind').addEventListener('change', function () { loadTitles(false); });
@@ -373,8 +608,7 @@
                 get('find').addEventListener('click', findReleases);
                 get('back').addEventListener('click', function () {
                     request++;
-                    get('detail').hidden = true;
-                    get('list').hidden = false;
+                    showView('list');
                     window.scrollTo(0, scroll);
                 });
                 page.addEventListener('pageshow', function () {

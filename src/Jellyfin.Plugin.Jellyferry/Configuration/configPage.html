@@ -26,6 +26,14 @@
                         <div class="fieldDescription">For the Jellyferry browse page. One address per line: a Torznab address with its API key, or an add-on's manifest.json address. Jellyferry comes with none. Connect only sources you trust, and add only what you have the right to.</div>
                     </div>
                     <div class="selectContainer">
+                        <label class="selectLabel" for="OnlyPicked">What to show in Jellyfin</label>
+                        <select id="OnlyPicked" is="emby-select" class="emby-select-withcolor emby-select">
+                            <option value="false">Everything in the account</option>
+                            <option value="true">Only what I pick</option>
+                        </select>
+                        <div class="fieldDescription">With "Only what I pick", Jellyfin shows the titles you added on the browse page, and those you choose to show under "Your titles" there. All others leave Jellyfin at the next sync, but stay in your Real-Debrid account. In both cases you can hide single titles.</div>
+                    </div>
+                    <div class="selectContainer">
                         <label class="selectLabel" for="DefaultResolution">Default resolution</label>
                         <select id="DefaultResolution" is="emby-select" class="emby-select-withcolor emby-select"></select>
                         <div class="fieldDescription">Add on the browse page takes the release with the most seeders in this resolution. If there is none, it takes the next lower one.</div>
@@ -143,6 +151,7 @@
                         fillResolutions(page.querySelector('#DefaultResolution'), config.DefaultResolution);
                         page.querySelector('#ResolutionRules').replaceChildren();
                         (config.ResolutionRules || []).forEach(addRule);
+                        page.querySelector('#OnlyPicked').value = String(!!config.OnlyPicked);
                         connections.value = config.MaxConnections;
                         Dashboard.hideLoadingMsg();
                     });
@@ -158,6 +167,7 @@
                         config.ShowChangeSource = page.querySelector('#ShowChangeSource').checked;
                         config.DefaultResolution = parseInt(page.querySelector('#DefaultResolution').value, 10);
                         config.ResolutionRules = readRules();
+                        config.OnlyPicked = page.querySelector('#OnlyPicked').value === 'true';
                         config.MaxConnections = parseInt(connections.value, 10);
                         ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
                     });

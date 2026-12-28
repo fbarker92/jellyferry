@@ -42,8 +42,9 @@ public static class LibraryPlan
     /// </summary>
     /// <param name="files">The matched files.</param>
     /// <param name="existing">The current .strm paths. Names in use are kept where possible.</param>
+    /// <param name="preferred">Titles whose spelling a user chose.</param>
     /// <returns>The titles.</returns>
-    public static IReadOnlyList<LibraryWork> Group(IEnumerable<(DebridFile File, MediaMatch Match)> files, IEnumerable<string> existing)
+    public static IReadOnlyList<LibraryWork> Group(IEnumerable<(DebridFile File, MediaMatch Match)> files, IEnumerable<string> existing, IReadOnlySet<LibraryTitle>? preferred = null)
     {
         var folders = existing.Select(p => (IsShowPath(p), GetTitleFolder(p).Split('/')[^1])).ToHashSet();
         var works = new List<LibraryWork>();
@@ -53,7 +54,7 @@ public static class LibraryPlan
             var years = title.Select(f => f.Match.Year).OfType<int>().Distinct().ToList();
             foreach (var work in title.GroupBy(f => f.Match.Year ?? (years.Count == 1 ? years[0] : null)))
             {
-                works.Add(new LibraryWork(ChooseName(work.Select(f => f.Match), work.Key, folders), work.ToList()));
+                works.Add(new LibraryWork(ChooseName(work.Select(f => f.Match), work.Key, folders, preferred), work.ToList()));
             }
         }
 
@@ -189,12 +190,13 @@ public static class LibraryPlan
 
     private static bool IsShowPath(string path) => path.Split('/')[0] is ShowsFolder or AnimeFolder;
 
-    private static LibraryTitle ChooseName(IEnumerable<MediaMatch> matches, int? year, HashSet<(bool IsShow, string Folder)> existing)
+    private static LibraryTitle ChooseName(IEnumerable<MediaMatch> matches, int? year, HashSet<(bool IsShow, string Folder)> existing, IReadOnlySet<LibraryTitle>? preferred)
     {
         // Prefer the spelling that is already in the library, then the most common one.
         return matches
             .GroupBy(m => new LibraryTitle(m.IsEpisode, m.Title, year))
-            .OrderByDescending(g => existing.Contains((g.Key.IsShow, ToFolderName(g.Key.Name, year))))
+            .OrderByDescending(g => preferred?.Contains(g.Key) == true)
+            .ThenByDescending(g => existing.Contains((g.Key.IsShow, ToFolderName(g.Key.Name, year))))
             .ThenByDescending(g => g.Count())
             .ThenBy(g => g.Key.Name, StringComparer.Ordinal)
             .First()

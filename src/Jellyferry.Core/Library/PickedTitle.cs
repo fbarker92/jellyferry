@@ -42,5 +42,11 @@ public sealed record PickedTitle(string Title, int? Year, bool IsShow, int? Seas
         return files.Count > 1 ? files : files.Select(f => (f.File, (MediaMatch?)new MediaMatch(pick.Title, pick.Year, null, null, null, GetQuality(torrentName, f.Match))));
     }
 
-    private static string GetQuality(string torrentName, MediaMatch? match) => match?.Quality ?? ReleaseMatcher.MatchName(torrentName)?.Quality ?? string.Empty;
+    /// <summary>
+    /// Gets the description of a version, even if the title could not be read.
+    /// </summary>
+    /// <param name="torrentName">The torrent's name.</param>
+    /// <param name="match">The match of the file.</param>
+    /// <returns>The description.</returns>
+    internal static string GetQuality(string torrentName, MediaMatch? match) => match?.Quality ?? ReleaseMatcher.MatchName(torrentName)?.Quality ?? string.Empty;
 }

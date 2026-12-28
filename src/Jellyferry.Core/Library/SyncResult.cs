@@ -11,10 +11,12 @@ namespace Jellyferry.Core.Library;
 /// <param name="UnreadTorrents">The number of torrents whose files could not be read this time.</param>
 /// <param name="Unmatched">The video files that could not be matched to a title.</param>
 /// <param name="ChangedFolders">The full paths of the movie and show folders that changed.</param>
+/// <param name="Hidden">The number of titles that were left out.</param>
 public sealed record SyncResult(
     int Written,
     int Removed,
     int Total,
     int UnreadTorrents,
     IReadOnlyList<string> Unmatched,
-    IReadOnlyList<string> ChangedFolders);
+    IReadOnlyList<string> ChangedFolders,
+    int Hidden);

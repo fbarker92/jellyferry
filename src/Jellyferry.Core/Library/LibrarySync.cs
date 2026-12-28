@@ -13,7 +13,7 @@ namespace Jellyferry.Core.Library;
 /// Makes the .strm files match the debrid account.
 /// </summary>
 /// <remarks>
-/// A file is removed only after two complete listings in a row did not contain its torrent. A failed listing,
+/// A file is removed only after two complete listings in a row, some time apart, did not contain its torrent. A failed listing,
 /// an empty listing or a torrent that could not be read removes nothing.
 /// </remarks>
 public sealed class LibrarySync
@@ -30,6 +30,10 @@ public sealed class LibrarySync
     private readonly IReadOnlyDictionary<string, PickedTitle> _picks;
     private readonly TitleSorter? _sorter;
     private readonly IReadOnlySet<string> _activeFolders;
+    private readonly TitleFixer? _fixer;
+    private readonly bool _onlyPicked;
+    private readonly TimeSpan _removalDelay;
+    private readonly TimeProvider _time;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -44,6 +48,10 @@ public sealed class LibrarySync
     /// <param name="picks">What the user chose in the browser, by torrent ID.</param>
     /// <param name="sorter">Chooses the library of each title. Without it, there are only movies and shows.</param>
     /// <param name="activeFolders">The top folders that are in a Jellyfin library.</param>
+    /// <param name="fixer">Corrects wrong matches.</param>
+    /// <param name="onlyPicked">Whether to leave out titles that nobody chose. This needs the sorter.</param>
+    /// <param name="removalDelay">How long a torrent must be missing. Syncs can follow each other within seconds.</param>
+    /// <param name="time">The clock.</param>
     public LibrarySync(
         IDebridProvider provider,
         LibraryFolder folder,
@@ -53,7 +61,11 @@ public sealed class LibrarySync
         ILogger logger,
         IReadOnlyDictionary<string, PickedTitle>? picks = null,
         TitleSorter? sorter = null,
-        IReadOnlySet<string>? activeFolders = null)
+        IReadOnlySet<string>? activeFolders = null,
+        TitleFixer? fixer = null,
+        bool onlyPicked = false,
+        TimeSpan removalDelay = default,
+        TimeProvider? time = null)
     {
         _provider = provider;
         _folder = folder;
@@ -64,6 +76,10 @@ public sealed class LibrarySync
         _picks = picks ?? new Dictionary<string, PickedTitle>();
         _sorter = sorter;
         _activeFolders = activeFolders ?? new HashSet<string>();
+        _fixer = fixer;
+        _onlyPicked = onlyPicked;
+        _removalDelay = removalDelay;
+        _time = time ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -98,28 +114,37 @@ public sealed class LibrarySync
         await ReadNewTorrentsAsync(records, progress, cancellationToken).ConfigureAwait(false);
         SaveState(records);
         var files = MatchFiles(records);
-        var works = LibraryPlan.Group(files.Where(f => f.Match is not null).Select(f => (f.File, f.Match!)), onDisk.Keys);
+        var works = _fixer?.Arrange(files, onDisk.Keys) ?? LibraryPlan.Group(files.Where(f => f.Match is not null).Select(f => (f.File, f.Match!)), onDisk.Keys);
+        var picked = works.Where(w => w.Files.Any(f => FileId.TryParse(f.File.Id, out var id, out _) && _picks.ContainsKey(id))).Select(w => w.Title).ToHashSet();
         if (_sorter is not null)
         {
-            await _sorter.PrepareAsync(works, _activeFolders, cancellationToken).ConfigureAwait(false);
+            await _sorter.PrepareAsync(works.Where(w => _sorter.IsShown(w.Title, picked.Contains(w.Title), _onlyPicked)).ToList(), _activeFolders, cancellationToken).ConfigureAwait(false);
         }
 
         // Read once, so a choice that is made meanwhile cannot split a title.
         var folders = works.ToDictionary(w => w.Title, w => _sorter?.ChooseFolder(w.Title, _activeFolders) ?? TitleSorter.GetFolder(w.Title.IsShow, false));
-        var result = Apply(records, onDisk, works, folders, files.Where(f => f.Match is null).Select(f => f.File.Path).ToList());
-        _sorter?.SetLibrary(folders);
+        var hidden = folders.Keys.Where(t => _sorter?.IsShown(t, picked.Contains(t), _onlyPicked) == false).ToHashSet();
+        var recognised = works.SelectMany(w => w.Files).Select(f => f.File.Id).ToHashSet(StringComparer.Ordinal);
+        var result = Apply(
+            records,
+            onDisk,
+            works.Where(w => !hidden.Contains(w.Title)).ToList(),
+            folders,
+            files.Where(f => !recognised.Contains(f.File.Id)).Select(f => f.File.Path).ToList()) with { Hidden = hidden.Count };
+        _sorter?.SetLibrary(folders, hidden, picked);
         return result;
     }
 
-    private static void UpdateRecords(Dictionary<string, TorrentRecord> records, IReadOnlyList<DebridTorrent> listed)
+    private void UpdateRecords(Dictionary<string, TorrentRecord> records, IReadOnlyList<DebridTorrent> listed)
     {
         var current = listed.DistinctBy(t => t.Id).ToDictionary(t => t.Id, StringComparer.Ordinal);
+        var now = _time.GetUtcNow();
         foreach (var (id, record) in records.ToList())
         {
             if (!current.ContainsKey(id))
             {
-                records[id] = record with { MissedSyncs = record.MissedSyncs + 1 };
-                if (records[id].MissedSyncs >= MissedSyncsBeforeRemoval)
+                records[id] = record with { MissedSyncs = record.MissedSyncs + 1, MissedSince = record.MissedSince ?? now };
+                if (records[id].MissedSyncs >= MissedSyncsBeforeRemoval && now - records[id].MissedSince >= _removalDelay)
                 {
                     records.Remove(id);
                 }
@@ -175,11 +200,16 @@ public sealed class LibrarySync
         }
     }
 
-    private List<(DebridFile File, MediaMatch? Match)> MatchFiles(Dictionary<string, TorrentRecord> records)
+    private List<ArrangedFile> MatchFiles(Dictionary<string, TorrentRecord> records)
         => records
             .Where(r => r.Value.Files is not null)
             .OrderBy(r => r.Key, StringComparer.Ordinal)
-            .SelectMany(r => PickedTitle.Apply(_picks.GetValueOrDefault(r.Key), r.Value.Name, ReleaseMatcher.Match(r.Value.Name, r.Value.Files!)))
+            .SelectMany(r =>
+            {
+                var pick = _picks.GetValueOrDefault(r.Key);
+                return PickedTitle.Apply(pick, r.Value.Name, ReleaseMatcher.Match(r.Value.Name, r.Value.Files!))
+                    .Select(f => new ArrangedFile(f.File, r.Value.Name, f.Match, pick is not null && f.Match?.Title == pick.Title && f.Match.IsEpisode == pick.IsShow));
+            })
             .ToList();
 
     private SyncResult Apply(
@@ -197,6 +227,13 @@ public sealed class LibrarySync
         var plan = LibraryPlan.Create(works, title => folders[title], onDisk.ToDictionary(p => p.Key, p => p.Value.FileId, StringComparer.Ordinal), kept);
 
         var changed = new SortedSet<string>(StringComparer.Ordinal);
+        var removed = 0;
+        var old = onDisk.Keys.Where(p => !plan.ContainsKey(p) && !kept.Contains(p)).ToList();
+
+        // On Windows and macOS a name that differs only in capitals is the same file, so the old one has to go first.
+        var newNames = plan.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        old.Where(newNames.Contains).ToList().ForEach(Remove);
+
         var written = 0;
         foreach (var (path, fileId) in plan)
         {
@@ -209,13 +246,7 @@ public sealed class LibrarySync
             }
         }
 
-        var removed = 0;
-        foreach (var path in onDisk.Keys.Where(p => !plan.ContainsKey(p) && !kept.Contains(p)))
-        {
-            _folder.Delete(path);
-            changed.Add(LibraryPlan.GetTitleFolder(path));
-            removed++;
-        }
+        old.Where(p => !newNames.Contains(p)).ToList().ForEach(Remove);
 
         return new SyncResult(
             written,
@@ -223,7 +254,15 @@ public sealed class LibrarySync
             plan.Count + kept.Count,
             records.Values.Count(r => r is { Files: null, MissedSyncs: 0 }),
             unmatched,
-            changed.Select(_folder.GetFullPath).ToList());
+            changed.Select(_folder.GetFullPath).ToList(),
+            0);
+
+        void Remove(string path)
+        {
+            _folder.Delete(path);
+            changed.Add(LibraryPlan.GetTitleFolder(path));
+            removed++;
+        }
     }
 
     private Dictionary<string, TorrentRecord> LoadState()

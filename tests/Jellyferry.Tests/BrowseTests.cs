@@ -120,7 +120,9 @@ public sealed class BrowseTests : IAsyncLifetime
         // Adding it again without a choice changes nothing. Another choice moves it at once.
         await AddAsync(result, "1080p");
         Assert.Equal(1, _readyCalls);
+        _sorter.Set(title, null, isWanted: false);
         await AddAsync(result, "1080p", LibraryChoice.Anime);
+        Assert.True(_sorter.Find(title)!.IsWanted);
         Assert.Equal(2, _readyCalls);
         Assert.Equal(LibraryChoice.Anime, _sorter.Find(title)!.Choice);
     }

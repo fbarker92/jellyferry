@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Jellyferry.Core;
 using Jellyferry.Core.Browse;
 using Jellyferry.Core.Library;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
@@ -24,10 +25,13 @@ public class SyncTask : IScheduledTask
     // At most 150 requests a minute, so playback always finds room in the rate limit.
     private static readonly TimeSpan _requestInterval = TimeSpan.FromMilliseconds(400);
 
+    private static readonly TimeSpan _removalDelay = TimeSpan.FromMinutes(15);
+
     private readonly IDebridProvider _provider;
     private readonly RelayUrls _urls;
     private readonly ReleaseAdder _adder;
     private readonly TitleSorter _sorter;
+    private readonly TitleFixer _fixer;
     private readonly LibraryFolders _folders;
     private readonly ILibraryManager _libraryManager;
     private readonly ILibraryMonitor _libraryMonitor;
@@ -40,6 +44,7 @@ public class SyncTask : IScheduledTask
     /// <param name="urls">Builds the relay URLs.</param>
     /// <param name="adder">Knows the titles that were chosen in the browser.</param>
     /// <param name="sorter">Chooses the library of each title.</param>
+    /// <param name="fixer">Corrects wrong matches.</param>
     /// <param name="folders">The library folders.</param>
     /// <param name="libraryManager">Jellyfin's library manager.</param>
     /// <param name="libraryMonitor">Jellyfin's file change monitor.</param>
@@ -49,6 +54,7 @@ public class SyncTask : IScheduledTask
         RelayUrls urls,
         ReleaseAdder adder,
         TitleSorter sorter,
+        TitleFixer fixer,
         LibraryFolders folders,
         ILibraryManager libraryManager,
         ILibraryMonitor libraryMonitor,
@@ -58,6 +64,7 @@ public class SyncTask : IScheduledTask
         _urls = urls;
         _adder = adder;
         _sorter = sorter;
+        _fixer = fixer;
         _folders = folders;
         _libraryManager = libraryManager;
         _libraryMonitor = libraryMonitor;
@@ -95,14 +102,18 @@ public class SyncTask : IScheduledTask
             _logger,
             _adder.GetPicks(),
             _sorter,
-            _folders.GetActive());
+            _folders.GetActive(),
+            _fixer,
+            plugin.Configuration.OnlyPicked,
+            _removalDelay);
         var result = await sync.RunAsync(progress, cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
-            "Sync finished: {Written} files written, {Removed} removed, {Total} in the library, {Unmatched} not recognised, {Unread} torrents unread",
+            "Sync finished: {Written} files written, {Removed} removed, {Total} in the library, {Hidden} titles hidden, {Unmatched} not recognised, {Unread} torrents unread",
             result.Written,
             result.Removed,
             result.Total,
+            result.Hidden,
             result.Unmatched.Count,
             result.UnreadTorrents);
         if (result.Unmatched.Count > 0)
@@ -120,6 +131,10 @@ public class SyncTask : IScheduledTask
         new TaskTriggerInfo { Type = TaskTriggerInfoType.IntervalTrigger, IntervalTicks = TimeSpan.FromHours(1).Ticks }
     ];
 
+    // A show that is gone does not notice that itself. Its library does.
+    private BaseItem? FindChanged(string folder)
+        => (Directory.Exists(folder) ? _libraryManager.FindByPath(folder, true) : null) ?? _libraryManager.FindByPath(Path.GetDirectoryName(folder)!, true);
+
     private void Refresh(IReadOnlyList<string> changedFolders)
     {
         // Refresh only what changed, instead of scanning every library on the server.
@@ -134,7 +149,7 @@ public class SyncTask : IScheduledTask
         else if (ready.Count <= MaxDirectRefreshes)
         {
             // Jellyfin's monitor waits a minute first, which is long for somebody who has just added a title.
-            foreach (var item in ready.Select(f => _libraryManager.FindByPath(f, true) ?? _libraryManager.FindByPath(Path.GetDirectoryName(f)!, true)).DistinctBy(i => i!.Id))
+            foreach (var item in ready.Select(FindChanged).DistinctBy(i => i!.Id))
             {
                 item!.ChangedExternally();
             }
