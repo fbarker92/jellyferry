@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.7.1.0",
+        "changelog": "Fixes episode and movie names that turned into release names when first played. To repair names that are already wrong, choose Refresh metadata, then Replace all metadata. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.7.1/jellyferry_0.7.1.0.zip",
+        "checksum": "d1b520d5fd597d2022ca6cf876269a33",
+        "timestamp": "2026-12-28T12:42:31Z"
+      },
+      {
         "version": "0.7.0.0",
         "changelog": "Choose what Jellyfin shows: everything in your Real-Debrid account or only what you pick. Hide titles, fix wrong matches and sort files that were not recognised. Fixes removed titles that stayed in the library. Tested only against a fake debrid server.",
         "targetAbi": "12.4.0.0",

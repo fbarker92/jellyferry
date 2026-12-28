@@ -69,7 +69,20 @@ public class LocalSourceProxy : DispatchProxy
             return MarkLocal(known);
         }
 
-        var probed = await _inner.GetPlaybackMediaSources(item, user, true, substitute, cancellationToken).ConfigureAwait(false);
+        var names = GetNames(known);
+        try
+        {
+            return MarkLocal(await ProbeAsync(item, user, substitute, cancellationToken).ConfigureAwait(false));
+        }
+        finally
+        {
+            await RestoreNamesAsync(item, names).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<IReadOnlyList<MediaSourceInfo>> ProbeAsync(BaseItem item, User? user, bool substitute, CancellationToken cancellationToken)
+    {
+        var probed = await _inner!.GetPlaybackMediaSources(item, user, true, substitute, cancellationToken).ConfigureAwait(false);
 
         // Jellyfin reads the item and the versions below it, but not the ones beside or above it.
         var missed = probed.Where(s => IsRelay(s) && IsUnknown(s)).ToList();
@@ -100,7 +113,40 @@ public class LocalSourceProxy : DispatchProxy
             }
         }
 
-        return MarkLocal(probed);
+        return probed;
+    }
+
+    private static Dictionary<Guid, string> GetNames(IReadOnlyList<MediaSourceInfo> sources)
+    {
+        var names = new Dictionary<Guid, string>();
+        foreach (var source in sources.Where(IsRelay))
+        {
+            if (Guid.TryParse(source.Id, out var id) && BaseItem.LibraryManager?.GetItemById(id) is { IsShortcut: true, Name: { Length: > 0 } name })
+            {
+                names[id] = name;
+            }
+        }
+
+        return names;
+    }
+
+    // A library can prefer the title inside a file. In a release that is often the release name, and it would replace
+    // the name that Jellyfin has looked up.
+    private static async Task RestoreNamesAsync(BaseItem item, Dictionary<Guid, string> names)
+    {
+        foreach (var (id, name) in names)
+        {
+            if (BaseItem.LibraryManager?.GetItemById(id) is { } current && current.Name != name)
+            {
+                current.Name = name;
+                await BaseItem.LibraryManager.UpdateItemAsync(current, current.GetParent(), ItemUpdateType.MetadataImport, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            if (id == item.Id)
+            {
+                item.Name = name;
+            }
+        }
     }
 
     private bool NeedsProbe(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)

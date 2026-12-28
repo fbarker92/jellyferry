@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Jellyferry;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
@@ -85,6 +86,38 @@ public class LocalSourceProxyTests
         Assert.Equal(2, stub.Probes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TitleInsideTheFileDoesNotReplaceTheName(bool fails)
+    {
+        var item = new Movie { Id = Guid.NewGuid(), IsShortcut = true, Name = "Glass River" };
+        var other = new Movie { Id = Guid.NewGuid(), IsShortcut = true, Name = "Glass River 4K" };
+        var (manager, stub) = StubManager.CreateFor(item, other.Id);
+        stub.OnProbe = () =>
+        {
+            item.Name = other.Name = "site_Glass.River.1988.1080p-GRP";
+            if (fails)
+            {
+                throw new OperationCanceledException();
+            }
+        };
+
+        var before = BaseItem.LibraryManager;
+        BaseItem.LibraryManager = StubLibrary.Create(item, other);
+        try
+        {
+            var error = await Record.ExceptionAsync(() => PlayAsync(manager, item));
+            Assert.True(fails == error is OperationCanceledException, error?.ToString());
+            Assert.Equal(["Glass River", "Glass River 4K"], new[] { item.Name, other.Name });
+            Assert.Equal([item.Id, other.Id], ((StubLibrary)(object)BaseItem.LibraryManager).Saved);
+        }
+        finally
+        {
+            BaseItem.LibraryManager = before;
+        }
+    }
+
     [Fact]
     public async Task ErrorsKeepTheirType()
     {
@@ -93,6 +126,31 @@ public class LocalSourceProxyTests
     }
 
     private static Task PlayAsync(IMediaSourceManager manager, Movie item) => manager.GetPlaybackMediaSources(item, null!, true, true, default);
+
+    public class StubLibrary : DispatchProxy
+    {
+        private BaseItem[] _items = [];
+
+        public List<Guid> Saved { get; } = [];
+
+        public static ILibraryManager Create(params BaseItem[] items)
+        {
+            var stub = Create<ILibraryManager, StubLibrary>();
+            ((StubLibrary)(object)stub)._items = items;
+            return stub;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(ILibraryManager.UpdateItemAsync))
+            {
+                Saved.Add(((BaseItem)args![0]!).Id);
+                return Task.CompletedTask;
+            }
+
+            return targetMethod.Name == nameof(ILibraryManager.GetItemById) ? Array.Find(_items, i => i.Id.Equals(args![0])) : null;
+        }
+    }
 
     public class StubManager : DispatchProxy
     {
