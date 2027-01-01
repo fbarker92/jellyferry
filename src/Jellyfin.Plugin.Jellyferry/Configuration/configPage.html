@@ -78,6 +78,12 @@
                         <div id="ResolutionRules"></div>
                         <button is="emby-button" type="button" id="AddRule" class="raised emby-button"><span>Add a device or user</span></button>
                     </div>
+                    <div class="inputContainer">
+                        <h3>Who can add titles</h3>
+                        <div class="fieldDescription">Administrators always can. Others you choose here get an "Add titles" button next to the search in Jellyfin's web client. They can search, add releases to your Real-Debrid account and see what they added themselves. They never see your API key or your sources. Leave the number empty for no limit. Real-Debrid accounts are meant for one person, so check its terms before you share yours.</div>
+                        <div id="AccessRules"></div>
+                        <button is="emby-button" type="button" id="AddPerson" class="raised emby-button"><span>Add a user</span></button>
+                    </div>
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label"><input id="ShowChangeSource" type="checkbox" is="emby-checkbox" /><span>Show "Change source" in Jellyfin's menus</span></label>
                         <div class="fieldDescription checkboxFieldDescription">For administrators, in the web client and the apps that use it: in the menu of a title and in the player's settings menu. Reload the page after changing this.</div>
@@ -116,6 +122,7 @@
 
                 var resolutions = [[2160, '4K (2160p)'], [1080, '1080p'], [720, '720p'], [480, '480p']];
                 var owners = [];
+                var people = [];
 
                 function fillResolutions(select, value) {
                     select.replaceChildren.apply(select, resolutions.map(function (r) { return new Option(r[1], r[0]); }));
@@ -157,14 +164,56 @@
                     });
                 }
 
+                function addPerson(rule) {
+                    var row = document.createElement('div');
+                    row.className = 'jf-person';
+                    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:.75em;align-items:center;margin:.75em 0';
+                    var user = document.createElement('select');
+                    user.className = 'emby-select emby-select-withcolor';
+                    user.style.cssText = 'flex:1 1 14em;width:auto;min-width:0';
+                    user.setAttribute('aria-label', 'User');
+                    var id = rule ? rule.UserId.replace(/-/g, '') : '';
+                    user.add(new Option('Choose a user', ''));
+                    people.forEach(function (p) { if (!p.IsAdministrator || p.Id === id) { user.add(new Option(p.Name + (p.IsAdministrator ? ' (administrator, no limit)' : ''), p.Id)); } });
+                    if (id && !people.some(function (p) { return p.Id === id; })) { user.add(new Option('A removed user', id)); }
+                    user.value = id;
+                    var label = document.createElement('label');
+                    var limit = document.createElement('input');
+                    limit.type = 'number';
+                    limit.min = 1;
+                    limit.max = 1000;
+                    limit.className = 'emby-input';
+                    limit.style.cssText = 'display:inline-block;width:5em;margin:0 0 0 .5em';
+                    limit.placeholder = 'None';
+                    limit.value = rule ? rule.DailyLimit || '' : 5;
+                    label.append('Most in 24 hours', limit);
+                    var remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'raised emby-button';
+                    remove.textContent = 'Remove';
+                    remove.addEventListener('click', function () { row.remove(); });
+                    row.append(user, label, remove);
+                    page.querySelector('#AccessRules').appendChild(row);
+                }
+
+                function readPeople() {
+                    return Array.prototype.map.call(page.querySelectorAll('.jf-person'), function (row) {
+                        return { UserId: row.querySelector('select').value, DailyLimit: parseInt(row.querySelector('input').value, 10) || 0 };
+                    }).filter(function (rule, i, all) {
+                        return rule.UserId && all.findIndex(function (r) { return r.UserId === rule.UserId; }) === i;
+                    });
+                }
+
                 function loadOwners() {
                     return Promise.all([ApiClient.getJSON(ApiClient.getUrl('Devices')), ApiClient.getJSON(ApiClient.getUrl('Users'))]).then(function (found) {
                         owners = found[0].Items.map(function (d) {
                             return { value: 'd' + d.Id, text: 'Device: ' + (d.CustomName || d.Name) + ' (' + d.AppName + (d.LastUserName ? ', ' + d.LastUserName : '') + ')' + (d.Id === ApiClient.deviceId() ? ' - this device' : '') };
                         }).concat(found[1].map(function (u) { return { value: 'u' + u.Id, text: 'User: ' + u.Name }; }));
-                    }, function () { owners = []; });
+                        people = found[1].map(function (u) { return { Id: u.Id.replace(/-/g, ''), Name: u.Name, IsAdministrator: u.Policy.IsAdministrator }; });
+                    }, function () { owners = people = []; });
                 }
 
+                page.querySelector('#AddPerson').addEventListener('click', function () { addPerson(null); });
                 page.querySelector('#AddRule').addEventListener('click', function () { addRule(null); });
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();
@@ -186,6 +235,8 @@
                         page.querySelector('#PreferredLanguage').value = config.PreferredLanguage || '';
                         page.querySelector('#ResolutionRules').replaceChildren();
                         (config.ResolutionRules || []).forEach(addRule);
+                        page.querySelector('#AccessRules').replaceChildren();
+                        (config.AccessRules || []).forEach(addPerson);
                         page.querySelector('#OnlyPicked').value = String(!!config.OnlyPicked);
                         connections.value = config.MaxConnections;
                         Dashboard.hideLoadingMsg();
@@ -203,6 +254,7 @@
                         config.DefaultResolution = parseInt(page.querySelector('#DefaultResolution').value, 10);
                         config.PreferredLanguage = page.querySelector('#PreferredLanguage').value;
                         config.ResolutionRules = readRules();
+                        config.AccessRules = readPeople();
                         config.OnlyPicked = page.querySelector('#OnlyPicked').value === 'true';
                         config.MaxConnections = parseInt(connections.value, 10);
                         ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);

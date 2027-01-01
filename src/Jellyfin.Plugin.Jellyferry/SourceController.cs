@@ -119,7 +119,7 @@ public class SourceController : ControllerBase
 
         try
         {
-            return BrowseController.HideTried(await _adder.AddAsync(releaseId, null, true, CancellationToken.None).ConfigureAwait(false));
+            return BrowseController.HideTried(await _adder.AddAsync(releaseId, null, true, BrowseAccess.GetId(User), CancellationToken.None).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is BrowseException or DebridException)
         {

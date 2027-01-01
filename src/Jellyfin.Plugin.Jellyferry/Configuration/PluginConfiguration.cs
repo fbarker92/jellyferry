@@ -47,6 +47,12 @@ public class PluginConfiguration : BasePluginConfiguration
     public ResolutionRule[] ResolutionRules { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets the users who may browse and add titles. Administrators always can.
+    /// </summary>
+    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Jellyfin saves the settings as XML.")]
+    public AccessRule[] AccessRules { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets a value indicating whether Jellyfin's web client gets a "Change source" menu entry.
     /// </summary>
     public bool ShowChangeSource { get; set; } = true;

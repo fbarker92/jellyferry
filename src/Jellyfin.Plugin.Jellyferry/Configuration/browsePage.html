@@ -35,6 +35,7 @@
         <div data-role="content">
             <div class="content-primary">
                 <h1>Browse</h1>
+                <p class="jf-allowance" role="status" hidden></p>
                 <div class="jf-list">
                     <form class="jf-bar">
                         <select class="emby-select emby-select-withcolor jf-kind" aria-label="What to browse">
@@ -61,10 +62,10 @@
                                 <button is="emby-button" type="button" class="raised button-submit emby-button jf-add"><span>Add</span></button>
                                 <button is="emby-button" type="button" class="raised emby-button jf-find"><span>Choose a release</span></button>
                             </div>
-                            <p class="jf-dim">Add takes the release with the most seeders in your default resolution.</p>
+                            <p class="jf-dim">Add takes the release with the most seeders in the default resolution.</p>
                         </div>
                     </div>
-                    <div class="jf-bar">
+                    <div class="jf-bar jf-admin" hidden>
                         <label>Add to <select class="emby-select emby-select-withcolor jf-target"></select></label>
                         <span class="jf-dim jf-target-note" role="status"></span>
                     </div>
@@ -99,7 +100,7 @@
                     <h2>Recently added</h2>
                     <div class="jf-added"></div>
                 </div>
-                <details class="jf-library">
+                <details class="jf-library" hidden>
                     <summary>Your titles</summary>
                     <p class="jf-dim">Everything in your Real-Debrid account. Hiding or moving a title covers all its episodes and versions. Nothing is deleted from the account.</p>
                     <p class="jf-dim jf-mode"></p>
@@ -133,6 +134,8 @@
                 var request = 0;
                 var timer = null;
                 var scroll = 0;
+                var access = { IsAdministrator: false };
+                var users = null;
 
                 // Names come from other servers, so they are only ever set as text.
                 function element(tag, className, text) {
@@ -163,6 +166,34 @@
                             return body;
                         });
                     }, function () { throw new Error('The Jellyfin server could not be reached.'); });
+                }
+
+                // Users who cannot open the dashboard get this page in a dialog, which scrolls by itself.
+                function scroller() { return page.closest('dialog') || document.scrollingElement; }
+
+                function loadAccess() {
+                    return call('Access').then(function (found) {
+                        access = found;
+                        page.querySelector('.jf-admin').hidden = !access.IsAdministrator;
+                        get('library').hidden = !access.IsAdministrator || !!fix;
+                        var isLimited = typeof access.DailyLimit === 'number';
+                        get('allowance').hidden = !isLimited;
+                        if (!isLimited) { return; }
+                        var limit = access.DailyLimit + ' in 24 hours';
+                        get('allowance').textContent = access.Left ? 'You can add ' + access.Left + ' more. Your limit is ' + limit + '. A whole season counts as one.'
+                            : 'You have reached your limit of ' + limit + '. You can add the next one on ' + new Date(access.Next).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + '.';
+                    });
+                }
+
+                // Only administrators see what others added.
+                function addedBy(added) {
+                    if (!access.IsAdministrator || !added.AddedBy || !users) { return ''; }
+                    var id = added.AddedBy.replace(/-/g, '');
+                    return 'Added by ' + (users.filter(function (u) { return u.Id.replace(/-/g, '') === id; }).map(function (u) { return u.Name; })[0] || 'a removed user');
+                }
+
+                function loadUsers() {
+                    return ApiClient.getJSON(ApiClient.getUrl('Users')).then(function (found) { users = found; }, function () { users = null; });
                 }
 
                 function folder(isShow, isAnime) {
@@ -280,10 +311,10 @@
                         fix.rows = files.map(function (file) { return fileRow(file, !!item); });
                         get('fix-files').replaceChildren.apply(get('fix-files'), fix.rows.map(function (r) { return r.row; }));
                         setTarget(null);
-                        scroll = window.scrollY;
+                        scroll = scroller().scrollTop;
                         fix.wasDetail = !get('detail').hidden;
                         showView('fix');
-                        window.scrollTo(0, 0);
+                        scroller().scrollTop = 0;
                         if (item) { searchTarget(); } else { get('fix-search').focus(); }
                     }).catch(function (error) { status.textContent = error.message; });
                 }
@@ -404,13 +435,13 @@
 
                 function showView(name) {
                     ['list', 'detail', 'fix'].forEach(function (v) { get(v).hidden = v !== name; });
-                    get('library').hidden = name === 'fix';
+                    get('library').hidden = name === 'fix' || !access.IsAdministrator;
                 }
 
                 function closeFix() {
                     showView(fix.wasDetail ? 'detail' : 'list');
                     fix = null;
-                    window.scrollTo(0, scroll);
+                    scroller().scrollTop = scroll;
                 }
 
                 function isShows() { return get('kind').value === 'true'; }
@@ -469,9 +500,9 @@
                         get('add').disabled = get('find').disabled = title.IsShow && !seasons.length;
                         if (get('find').disabled) { get('message').textContent = 'The catalogue lists no episodes for this show yet.'; }
                         fillEpisodes();
-                        scroll = window.scrollY;
+                        scroll = scroller().scrollTop;
                         showView('detail');
-                        window.scrollTo(0, 0);
+                        scroller().scrollTop = 0;
                     }).catch(function (error) { get('list-message').textContent = error.message; });
                 }
 
@@ -505,14 +536,14 @@
                 function addBest() {
                     var current = title;
                     var query = getPart();
-                    query.library = get('target').value;
+                    if (access.IsAdministrator) { query.library = get('target').value; }
                     request++;
                     get('releases').replaceChildren();
                     get('add').disabled = true;
                     get('message').textContent = 'Looking for the best release…';
                     call('Browse/Titles/' + title.Id + '/Add', query, 'POST').then(function (added) {
                         if (current === title) { get('message').textContent = 'Added ' + added.map(function (a) { return a.Name; }).join(' and ') + '.'; }
-                        loadAdded();
+                        changed();
                     }).catch(function (error) {
                         if (current === title) { get('message').textContent = error.message; }
                     }).then(function () { if (current === title) { get('add').disabled = false; } });
@@ -522,7 +553,7 @@
                     var current = title;
                     var id = ++request;
                     get('releases').replaceChildren();
-                    get('message').textContent = 'Searching your sources…';
+                    get('message').textContent = 'Searching for releases…';
                     call('Browse/Titles/' + title.Id + '/Releases', getPart()).then(function (result) {
                         if (id !== request || current !== title) { return; }
                         var problems = result.Problems.join(' ');
@@ -536,9 +567,9 @@
                             var add = button('Add', function () {
                                 add.disabled = true;
                                 add.firstChild.textContent = 'Adding…';
-                                call('Browse/Releases/' + release.Id + '/Add', { library: get('target').value }, 'POST').then(function () {
+                                call('Browse/Releases/' + release.Id + '/Add', access.IsAdministrator ? { library: get('target').value } : null, 'POST').then(function () {
                                     add.firstChild.textContent = 'Added';
-                                    loadAdded();
+                                    changed();
                                 }).catch(function (error) {
                                     add.disabled = false;
                                     add.firstChild.textContent = 'Add';
@@ -561,6 +592,11 @@
                     }
                 }
 
+                function changed() {
+                    loadAccess().catch(function () { /* The note is only out of date. */ });
+                    loadAdded();
+                }
+
                 function loadAdded() {
                     clearTimeout(timer);
                     call('Browse/Added').then(function (list) {
@@ -570,12 +606,12 @@
                             var text = element('div');
                             var pick = added.Pick;
                             var part = pick.IsShow ? ', season ' + pick.Season + (pick.Episode ? ' episode ' + pick.Episode : '') : pick.Year ? ' (' + pick.Year + ')' : '';
-                            text.append(element('div', '', pick.Title + part), element('div', 'jf-dim', added.Name), element('div', 'jf-dim', stateText(added)));
+                            text.append(element('div', '', pick.Title + part), element('div', 'jf-dim', added.Name), element('div', 'jf-dim', addedBy(added)), element('div', 'jf-dim', stateText(added)));
                             row.appendChild(text);
                             if (added.Request) {
                                 var another = button('Try another', function () {
                                     another.disabled = true;
-                                    call('Browse/Added/' + added.TorrentId + '/Another', null, 'POST').then(loadAdded).catch(function (error) {
+                                    call('Browse/Added/' + added.TorrentId + '/Another', null, 'POST').then(changed).catch(function (error) {
                                         another.disabled = false;
                                         text.lastChild.textContent = error.message;
                                     });
@@ -609,12 +645,15 @@
                 get('back').addEventListener('click', function () {
                     request++;
                     showView('list');
-                    window.scrollTo(0, scroll);
+                    scroller().scrollTop = scroll;
                 });
                 page.addEventListener('pageshow', function () {
                     if (!titles.length) { loadTitles(false); }
-                    loadAdded();
-                    loadLibrary();
+                    loadAccess().then(function () {
+                        if (!access.IsAdministrator) { return loadAdded(); }
+                        loadLibrary();
+                        return loadUsers().then(loadAdded);
+                    }).catch(function (error) { get('list-message').textContent = error.message; });
                 });
                 page.addEventListener('pagehide', function () { clearTimeout(timer); });
             })();

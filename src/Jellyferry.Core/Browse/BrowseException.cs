@@ -3,7 +3,7 @@ using System;
 namespace Jellyferry.Core.Browse;
 
 /// <summary>
-/// The catalogue or a release source failed. Messages never contain keys, addresses or links.
+/// The catalogue or a release source failed. Messages never contain keys or links, and name a source only if <see cref="NamesSource"/> says so.
 /// </summary>
 public class BrowseException : Exception
 {
@@ -32,4 +32,9 @@ public class BrowseException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the message names a source, which only administrators may see.
+    /// </summary>
+    public bool NamesSource { get; init; }
 }

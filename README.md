@@ -64,6 +64,22 @@ Add only what you have the right to. Titles and posters come from Cinemeta, Stre
 your server sends it your searches, and your browser loads the posters from its image server. Release
 sources see only your server.
 
+## Let others add titles
+
+Only administrators can add titles at first. To let others do it, choose them in the settings under **Who can add
+titles**, each with a limit for any 24 hours, or none. They then get an **Add titles** button next to the search in
+Jellyfin's web client. It may take a reload to appear. Native apps have no such button, but play what was added.
+
+- Every press of **Add** or **Try another** that adds something counts as one, also for a whole season. Titles that were
+  there already and failed attempts are not counted.
+- Users see only what they added themselves. Administrators see everything, with the name of the user.
+- Users never see your API key, links or the addresses of your sources. They cannot change settings, move or hide
+  titles, add a title you have hidden, or use **Change source**.
+- The catalogue is not filtered by Jellyfin's parental controls or library access. Keep that in mind before you choose
+  a child's account.
+
+Real-Debrid accounts are meant for one person. Check its terms before you share yours.
+
 ## Choose what is shown
 
 The settings offer two modes. **Everything in the account** is the default. With **Only what I pick**, Jellyfin

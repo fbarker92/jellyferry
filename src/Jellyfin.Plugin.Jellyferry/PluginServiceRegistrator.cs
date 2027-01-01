@@ -80,7 +80,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<ILogger<TitleFixer>>()));
         serviceCollection.AddSingleton<LibraryFolders>();
         serviceCollection.AddSingleton(_ => new Resolutions(() => GetPlugin().Configuration));
-        serviceCollection.AddSingleton<IStartupFilter>(_ => new WebScriptFilter(() => Plugin.Instance?.Configuration.ShowChangeSource == true));
+        serviceCollection.AddSingleton<IStartupFilter>(_ => new WebScriptFilter(() => Plugin.Instance?.Configuration.ShowChangeSource == true || Plugin.Instance?.Configuration.AccessRules.Length > 0));
+        serviceCollection.AddSingleton(services => new BrowseAccess(
+            () => GetPlugin().Configuration,
+            new AddLimiter(Path.Combine(GetPlugin().DataFolderPath, "limits.json"), TimeProvider.System, services.GetRequiredService<ILogger<AddLimiter>>())));
         serviceCollection.AddSingleton(services => new ReleaseAdder(
             services.GetRequiredService<RealDebridProvider>(),
             services.GetRequiredService<ReleaseSearch>(),

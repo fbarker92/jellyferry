@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.9.0.0",
+        "changelog": "Let chosen users add titles, each with an optional limit for 24 hours. They get an Add titles button in the web client and never see your API key or sources. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.9.0/jellyferry_0.9.0.0.zip",
+        "checksum": "b647210f8061a13f442a8e94bb15a6ae",
+        "timestamp": "2027-01-01T13:43:38Z"
+      },
+      {
         "version": "0.8.0.0",
         "changelog": "Optional preferred language: Add and Change source put releases last that only name other languages. Off by default. Tested only against a fake debrid server.",
         "targetAbi": "12.4.0.0",

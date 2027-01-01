@@ -1,4 +1,5 @@
-// Adds "Change source" to the menus of Jellyfin's web client, for titles that stream through Jellyferry.
+// Adds "Change source" to the menus of Jellyfin's web client, for titles that stream through Jellyferry,
+// and a button that opens the browse page for users who may add titles but cannot open the dashboard.
 (function () {
     'use strict';
 
@@ -8,6 +9,8 @@
 
     var pressed = null;
     var socket = null;
+    var access = null;
+    var isPlacing = false;
 
     // Jellyfin sends "play this" to a device, and two tabs are one device. So this tab keeps its own socket at hand.
     window.WebSocket = class extends window.WebSocket {
@@ -57,6 +60,23 @@
         }, function () { throw new Error('The Jellyfin server could not be reached.'); });
     }
 
+    // Asks once per login what the user may do.
+    function getAccess() {
+        var client = window.ApiClient;
+        var token = client && client.accessToken && client.accessToken();
+        if (!token) { access = null; return Promise.resolve({}); }
+        if (!access || access.token !== token) {
+            var asked = access = { token: token, answer: {} };
+            asked.promise = call('Jellyferry/Access').then(function (answer) { asked.answer = answer; return answer; }, function () {
+                // Ask again later, but not at every change of the page.
+                setTimeout(function () { if (access === asked) { access = null; } }, 30000);
+                return {};
+            });
+            asked.promise.then(placeSoon);
+        }
+        return access.promise;
+    }
+
     function getSession() {
         var id = window.ApiClient.deviceId();
         return call('Sessions', { deviceId: id }).then(function (sessions) {
@@ -83,7 +103,7 @@
         var isItemMenu = sheet.querySelector('[data-id="refresh"], [data-id="edit"], [data-id="copy-stream"]');
         var isPlayerMenu = from && from.closest('.btnVideoOsdSettings') && sheet.querySelector('[data-id="aspectratio"], [data-id="playbackrate"], [data-id="quality"], [data-id="stats"]');
         if (!from || !window.ApiClient || !(isItemMenu || isPlayerMenu)) { return; }
-        findItem(from).then(function (item) {
+        getAccess().then(function (found) { return found.CanChangeSource ? findItem(from) : null; }).then(function (item) {
             return item && call('Jellyferry/Sources/' + item.id).then(function (info) { addEntry(sheet, item, info); });
         }).catch(function () { /* Not a streamed title, or not an administrator. */ });
     }
@@ -241,6 +261,86 @@
         dialog.showModal();
         call('Jellyferry/Sources/' + item.id + '/Releases').then(showReleases).catch(function (error) { note.textContent = error.message; });
     }
+
+    // The old and the new layout each have a header with a search button, and the client can build them again at any time.
+    function place() {
+        isPlacing = false;
+        getAccess();
+        var isWanted = !!access && access.answer.CanBrowse && !access.answer.IsAdministrator;
+        document.querySelectorAll('.jf-browse-button').forEach(function (b) {
+            if (!isWanted || !b.nextElementSibling || !b.nextElementSibling.matches('.headerSearchButton, a[href$="#/search"]')) { b.remove(); }
+        });
+        if (!isWanted) { return; }
+        document.querySelectorAll('.headerSearchButton, header a[href$="#/search"]').forEach(function (search) {
+            if (search.previousElementSibling && search.previousElementSibling.classList.contains('jf-browse-button')) { return; }
+            var b = element('button', search.className + ' jf-browse-button');
+            b.classList.remove('headerSearchButton', 'hide');
+            b.type = 'button';
+            b.title = 'Add titles';
+            b.setAttribute('aria-label', 'Add titles');
+            var icon = element('span', 'material-icons library_add');
+            icon.setAttribute('aria-hidden', 'true');
+            b.appendChild(icon);
+            b.addEventListener('click', openBrowser);
+            search.parentNode.insertBefore(b, search);
+        });
+    }
+
+    function placeSoon() {
+        if (!isPlacing) { isPlacing = true; setTimeout(place, 100); }
+    }
+
+    // Opens the page of the dashboard in a dialog, in the same way as the client opens it there.
+    function openBrowser() {
+        if (document.querySelector('.jf-browser')) { return; }
+        fetch(window.ApiClient.getUrl('Jellyferry/Web/browse.html')).then(function (response) {
+            if (!response.ok) { throw new Error(); }
+            return response.text();
+        }).then(showBrowser).catch(function () { window.alert('The page could not be opened. Try again.'); });
+    }
+
+    function showBrowser(text) {
+        var page = document.importNode(new DOMParser().parseFromString(text, 'text/html').querySelector('[data-role="page"]'), true);
+        var scripts = Array.prototype.slice.call(page.querySelectorAll('script'));
+        scripts.forEach(function (s) { s.remove(); });
+        page.className = '';
+        page.querySelector('h1').textContent = 'Add titles';
+        page.querySelector('h1').id = 'jf-browser-heading';
+
+        var dialog = element('dialog', 'jf-browser');
+        dialog.setAttribute('aria-labelledby', 'jf-browser-heading');
+        var colors = [document.body, document.documentElement].map(function (e) { return window.getComputedStyle(e); });
+        var back = colors.map(function (c) { return c.backgroundColor; }).filter(function (c) { return !/^(transparent|rgba\(.*, 0\))$/.test(c); })[0];
+        var style = element('style', '', '.jf-browser{box-sizing:border-box;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;overflow:auto;'
+            + 'padding:max(1em,env(safe-area-inset-top)) max(4vw,env(safe-area-inset-right)) max(2em,env(safe-area-inset-bottom)) max(4vw,env(safe-area-inset-left));font:inherit}'
+            + '.jf-browser-close{position:sticky;top:0;z-index:1;float:right}');
+        dialog.style.background = back || '#101010';
+        dialog.style.color = colors[0].color;
+        var close = button('Close', function () { dialog.close(); });
+        close.classList.add('jf-browser-close');
+        dialog.append(style, close, page);
+
+        // The back button closes the page, and nothing else.
+        var onBack = function () { isBack = true; dialog.close(); };
+        var isBack = false;
+        window.history.pushState(window.history.state, '');
+        window.addEventListener('popstate', onBack);
+        dialog.addEventListener('keydown', function (e) { e.stopPropagation(); });
+        dialog.addEventListener('close', function () {
+            window.removeEventListener('popstate', onBack);
+            page.dispatchEvent(new Event('pagehide'));
+            dialog.remove();
+            if (!isBack) { window.history.back(); }
+        });
+
+        document.body.appendChild(dialog);
+        scripts.forEach(function (s) { page.appendChild(element('script', '', s.textContent)); });
+        dialog.showModal();
+        page.dispatchEvent(new Event('pageshow'));
+    }
+
+    new MutationObserver(placeSoon).observe(document.body, { childList: true, subtree: true });
+    placeSoon();
 
     new MutationObserver(function (changes) {
         changes.forEach(function (change) {

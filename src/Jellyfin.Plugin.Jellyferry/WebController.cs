@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Jellyfin.Plugin.Jellyferry;
 
 /// <summary>
-/// Serves the script that adds "Change source" to Jellyfin's web client.
+/// Serves the script that adds to the menus of Jellyfin's web client, and the page it opens.
 /// </summary>
 [ApiController]
 [Route("Jellyferry/Web")]
@@ -19,7 +19,19 @@ public class WebController : ControllerBase
     [HttpGet("menu.js")]
     public ActionResult GetScript()
     {
+        return GetResource("menu.js", "text/javascript");
+    }
+
+    /// <summary>
+    /// Gets the browse page, for users who cannot open the dashboard. It holds nothing private.
+    /// </summary>
+    /// <returns>The page.</returns>
+    [HttpGet("browse.html")]
+    public ActionResult GetBrowsePage() => GetResource("browsePage.html", "text/html");
+
+    private FileStreamResult GetResource(string name, string type)
+    {
         Response.Headers.CacheControl = "no-cache";
-        return File(typeof(Plugin).Assembly.GetManifestResourceStream(typeof(Plugin).Namespace + ".Configuration.menu.js")!, "text/javascript");
+        return File(typeof(Plugin).Assembly.GetManifestResourceStream(typeof(Plugin).Namespace + ".Configuration." + name)!, type);
     }
 }
