@@ -50,6 +50,11 @@ Real-Debrid account. If there is none, it takes the next lower resolution. If Re
 cannot fetch it, the next one follows, up to five. Cinema recordings and 3D are left out. The title appears in
 your library once Real-Debrid has it. To pick one yourself, press **Choose a release**.
 
+If you set a **Preferred language** in the settings, **Add** takes releases in other languages only when there is
+nothing else. It goes by the release name, so it can be wrong. When a video has several audio tracks, Jellyfin picks
+one: each user sets **Preferred audio language** under **Playback** in their own Jellyfin settings, and unticks
+**Play default audio track regardless of language**.
+
 Jellyferry comes with no release sources. To connect your own, put their addresses in its settings, one per line:
 
 - a Torznab address with its API key, from an indexer or a local indexer manager

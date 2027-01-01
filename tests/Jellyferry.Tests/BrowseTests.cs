@@ -29,6 +29,7 @@ public sealed class BrowseTests : IAsyncLifetime
     private ReleaseAdder _adder = null!;
     private TitleSorter _sorter = null!;
     private int _readyCalls;
+    private string? _language;
 
     private string StatePath => Path.Combine(_folder, "state", "added.json");
 
@@ -153,6 +154,19 @@ public sealed class BrowseTests : IAsyncLifetime
         Assert.NotNull(_adder.GetPreferred(another.TorrentId));
         await WaitAsync(another.TorrentId, TorrentState.Ready);
         Assert.Equal("There is no other release.", (await Assert.ThrowsAsync<BrowseException>(() => _adder.AddAnotherAsync(another.TorrentId, default))).Message);
+    }
+
+    [Theory]
+    [InlineData(null, "GERMAN")]
+    [InlineData("de", "GERMAN")]
+    [InlineData("en", "BluRay")]
+    public async Task PreferredLanguageComesBeforeSeeders(string? language, string expected)
+    {
+        _fake.OfferGerman();
+        _language = language;
+        var added = Assert.Single(await _adder.AddBestAsync(new ReleaseQuery(_movie, null, null), [1080], null, [], false, default));
+        Assert.Contains(expected, added.Name, StringComparison.Ordinal);
+        await WaitAsync(added.TorrentId, TorrentState.Ready);
     }
 
     [Fact]
@@ -319,7 +333,8 @@ public sealed class BrowseTests : IAsyncLifetime
         StatePath,
         () => Interlocked.Increment(ref _readyCalls),
         TimeSpan.FromMilliseconds(20),
-        NullLogger.Instance);
+        NullLogger.Instance,
+        () => _language);
 
     private Task<SearchResult> FindAsync(CatalogTitle title, int? season = null, int? episode = null) => _search.FindAsync(new ReleaseQuery(title, season, episode), default);
 

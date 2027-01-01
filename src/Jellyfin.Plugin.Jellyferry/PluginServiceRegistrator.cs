@@ -89,7 +89,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             Path.Combine(GetPlugin().DataFolderPath, "added.json"),
             () => services.GetRequiredService<ITaskManager>().QueueScheduledTask<SyncTask>(),
             TimeSpan.FromSeconds(3),
-            services.GetRequiredService<ILogger<ReleaseAdder>>()));
+            services.GetRequiredService<ILogger<ReleaseAdder>>(),
+            () => GetPlugin().Configuration.PreferredLanguage));
         serviceCollection.AddHostedService<AdderService>();
     }
 

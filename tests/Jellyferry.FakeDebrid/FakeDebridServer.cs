@@ -180,6 +180,11 @@ public sealed class FakeDebridServer : IAsyncDisposable
 
     public bool RefuseLinks { get; set; }
 
+    /// <summary>
+    /// Offers the made-up movie in German too, with the most seeders.
+    /// </summary>
+    public void OfferGerman() => _offers[GermanRelease] = [("/" + GermanRelease + ".mkv", _offers.Values.First()[0].File)];
+
     /// <summary>Gets or sets a value indicating whether new torrents fail.</summary>
     public bool BreakMagnets { get; set; }
 
@@ -279,6 +284,8 @@ public sealed class FakeDebridServer : IAsyncDisposable
         links = torrent.Files.Select((_, i) => Link(torrent, i))
     };
 
+    private const string GermanRelease = "Fake.Movie.1999.GERMAN.1080p.WEB.x264";
+
     private static string HashOf(string name) => Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(name)));
 
     // Release sources that offer made-up releases of whatever is asked for. Their names do not hold the title.
@@ -294,7 +301,7 @@ public sealed class FakeDebridServer : IAsyncDisposable
         Offer("Fake.Show.S01E01.720p.WEB", "/Fake.Show.S01E01.720p.WEB.mkv");
         Offer("Fake.Show.S01E02.720p.WEB", "/Fake.Show.S01E02.720p.WEB.mkv");
 
-        object Stream(string name) => new { name = "Fake", title = $"{name}\n👤 12 💾 1.5 GB ⚙️ Fake", infoHash = HashOf(name), sources = new[] { "tracker:udp://tracker.invalid:1/announce", "dht:x" } };
+        object Stream(string name) => new { name = "Fake", title = $"{name}\n👤 {(name == GermanRelease ? 90 : 12)} 💾 1.5 GB ⚙️ Fake", infoHash = HashOf(name), sources = new[] { "tracker:udp://tracker.invalid:1/announce", "dht:x" } };
         _app.MapGet("/addon/manifest.json", () => Results.Json(new { id = "fake", resources = new[] { "stream" } }));
         _app.MapGet("/addon/stream/{type}/{id}", (string type) => Results.Json(new { streams = _offers.Keys.Where(n => n.StartsWith(type == "movie" ? "Fake.Movie" : "Fake.Show")).Select(Stream) }));
         _app.MapGet("/links/stream/{type}/{id}", () => Results.Json(new { streams = new[] { new { name = "Fake", url = "https://example.invalid/secret" } } }));

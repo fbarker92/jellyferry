@@ -36,6 +36,11 @@ public class PluginConfiguration : BasePluginConfiguration
     public int DefaultResolution { get; set; } = 1080;
 
     /// <summary>
+    /// Gets or sets the two-letter code of the language that releases should have, or nothing for no preference.
+    /// </summary>
+    public string PreferredLanguage { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets the devices and users that prefer another resolution.
     /// </summary>
     [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Jellyfin saves the settings as XML.")]

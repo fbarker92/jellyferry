@@ -25,6 +25,7 @@ public sealed class ReleaseAdder : IDisposable
     private readonly Action _onReady;
     private readonly ILogger _logger;
     private readonly TimeSpan _minInterval;
+    private readonly Func<string?>? _language;
     private readonly SemaphoreSlim _adding = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _lock = new();
@@ -42,7 +43,8 @@ public sealed class ReleaseAdder : IDisposable
     /// <param name="onReady">Called when a release can be played.</param>
     /// <param name="minInterval">The shortest pause between two looks at the debrid service.</param>
     /// <param name="logger">The logger.</param>
-    public ReleaseAdder(IDebridAdder debrid, ReleaseSearch search, TorrentFetcher fetcher, TitleSorter sorter, string statePath, Action onReady, TimeSpan minInterval, ILogger logger)
+    /// <param name="language">Reads the two-letter code of the preferred language.</param>
+    public ReleaseAdder(IDebridAdder debrid, ReleaseSearch search, TorrentFetcher fetcher, TitleSorter sorter, string statePath, Action onReady, TimeSpan minInterval, ILogger logger, Func<string?>? language = null)
     {
         _debrid = debrid;
         _search = search;
@@ -52,6 +54,7 @@ public sealed class ReleaseAdder : IDisposable
         _onReady = onReady;
         _minInterval = minInterval;
         _logger = logger;
+        _language = language;
     }
 
     /// <summary>
@@ -105,7 +108,7 @@ public sealed class ReleaseAdder : IDisposable
         foreach (var resolution in resolutions.Distinct())
         {
             var used = tried.ToList();
-            foreach (var release in ReleasePicker.Rank(open, resolution, added.Count > 0 || resolution != resolutions[0]).Take(MaxAttempts))
+            foreach (var release in ReleasePicker.Rank(open, resolution, added.Count > 0 || resolution != resolutions[0], _language?.Invoke()).Take(MaxAttempts))
             {
                 used.Add(_search.Get(release.Id).Release.Key);
                 try

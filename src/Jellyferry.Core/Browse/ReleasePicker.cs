@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Jellyferry.Core.Browse;
 
 /// <summary>
-/// Chooses releases by resolution and seeders.
+/// Chooses releases by language, resolution and seeders.
 /// </summary>
 public static partial class ReleasePicker
 {
@@ -16,14 +16,24 @@ public static partial class ReleasePicker
     /// <param name="releases">The releases.</param>
     /// <param name="resolution">The wanted resolution in lines.</param>
     /// <param name="isExact">Whether only that resolution will do. Otherwise the next lower ones follow, then the higher ones.</param>
+    /// <param name="language">The two-letter code of the preferred language, or null. Releases in other languages come last.</param>
     /// <returns>The releases, best first. Cinema recordings and 3D are left out.</returns>
-    public static IReadOnlyList<FoundRelease> Rank(IEnumerable<FoundRelease> releases, int resolution, bool isExact)
-        => releases
+    public static IReadOnlyList<FoundRelease> Rank(IEnumerable<FoundRelease> releases, int resolution, bool isExact, string? language = null)
+    {
+        var ranked = releases
             .Where(r => !Unwanted().IsMatch(r.Name))
-            .Where(r => !isExact || r.Resolution == resolution)
-            .OrderBy(r => GetDistance(r.Resolution, resolution))
-            .ThenByDescending(r => r.Seeders ?? -1)
+            .Select(r => (Release: r, Language: ReleaseLanguage.GetDistance(r.Name, language)))
+            .OrderBy(r => r.Language)
+            .ThenBy(r => GetDistance(r.Release.Resolution, resolution))
+            .ThenByDescending(r => r.Release.Seeders ?? -1)
             .ToList();
+
+        // An extra resolution is not worth a worse language than the title can have.
+        return ranked
+            .Where(r => !isExact || (r.Release.Resolution == resolution && r.Language == ranked[0].Language))
+            .Select(r => r.Release)
+            .ToList();
+    }
 
     /// <summary>
     /// Tells how far a resolution is from the wanted one.

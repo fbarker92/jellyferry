@@ -95,7 +95,7 @@ public class SourceController : ControllerBase
         try
         {
             var result = await _search.FindAsync(CreateQuery(itemId), cancellationToken).ConfigureAwait(false);
-            return result with { Releases = ReleasePicker.Rank(result.Releases, _resolutions.Get(User), false) };
+            return result with { Releases = ReleasePicker.Rank(result.Releases, _resolutions.Get(User), false, Plugin.Instance!.Configuration.PreferredLanguage) };
         }
         catch (BrowseException ex)
         {

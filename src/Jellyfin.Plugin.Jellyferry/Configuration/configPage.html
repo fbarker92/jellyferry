@@ -38,6 +38,40 @@
                         <select id="DefaultResolution" is="emby-select" class="emby-select-withcolor emby-select"></select>
                         <div class="fieldDescription">Add on the browse page takes the release with the most seeders in this resolution. If there is none, it takes the next lower one.</div>
                     </div>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="PreferredLanguage">Preferred language</label>
+                        <select id="PreferredLanguage" is="emby-select" class="emby-select-withcolor emby-select">
+                            <option value="">No preference</option>
+                            <option value="ar">Arabic</option>
+                            <option value="zh">Chinese</option>
+                            <option value="cs">Czech</option>
+                            <option value="da">Danish</option>
+                            <option value="nl">Dutch</option>
+                            <option value="en">English</option>
+                            <option value="fi">Finnish</option>
+                            <option value="fr">French</option>
+                            <option value="de">German</option>
+                            <option value="el">Greek</option>
+                            <option value="hi">Hindi</option>
+                            <option value="hu">Hungarian</option>
+                            <option value="it">Italian</option>
+                            <option value="ja">Japanese</option>
+                            <option value="ko">Korean</option>
+                            <option value="no">Norwegian</option>
+                            <option value="pl">Polish</option>
+                            <option value="pt">Portuguese</option>
+                            <option value="ro">Romanian</option>
+                            <option value="ru">Russian</option>
+                            <option value="es">Spanish</option>
+                            <option value="sv">Swedish</option>
+                            <option value="ta">Tamil</option>
+                            <option value="te">Telugu</option>
+                            <option value="th">Thai</option>
+                            <option value="tr">Turkish</option>
+                            <option value="uk">Ukrainian</option>
+                        </select>
+                        <div class="fieldDescription">Add on the browse page takes releases in other languages only if there is nothing else. It goes by the release name, and a name without a language counts as English. To choose the audio track when a video has several, each user sets their preferred audio language in Jellyfin's own playback settings.</div>
+                    </div>
                     <div class="inputContainer">
                         <h3>Other resolutions for devices and users</h3>
                         <div class="fieldDescription">A device's own setting wins over the user's. Jellyferry adds one release for every resolution used here, if there is one, so each title takes more room in your Real-Debrid account. Apps then play the matching version first.</div>
@@ -149,6 +183,7 @@
                         page.querySelector('#ShowCloud').checked = config.ShowCloud;
                         page.querySelector('#ShowChangeSource').checked = config.ShowChangeSource;
                         fillResolutions(page.querySelector('#DefaultResolution'), config.DefaultResolution);
+                        page.querySelector('#PreferredLanguage').value = config.PreferredLanguage || '';
                         page.querySelector('#ResolutionRules').replaceChildren();
                         (config.ResolutionRules || []).forEach(addRule);
                         page.querySelector('#OnlyPicked').value = String(!!config.OnlyPicked);
@@ -166,6 +201,7 @@
                         config.ShowCloud = page.querySelector('#ShowCloud').checked;
                         config.ShowChangeSource = page.querySelector('#ShowChangeSource').checked;
                         config.DefaultResolution = parseInt(page.querySelector('#DefaultResolution').value, 10);
+                        config.PreferredLanguage = page.querySelector('#PreferredLanguage').value;
                         config.ResolutionRules = readRules();
                         config.OnlyPicked = page.querySelector('#OnlyPicked').value === 'true';
                         config.MaxConnections = parseInt(connections.value, 10);

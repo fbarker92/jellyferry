@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.8.0.0",
+        "changelog": "Optional preferred language: Add and Change source put releases last that only name other languages. Off by default. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.8.0/jellyferry_0.8.0.0.zip",
+        "checksum": "4d2a4fc88d2099b63842a6ab5d628f24",
+        "timestamp": "2027-01-01T13:13:21Z"
+      },
+      {
         "version": "0.7.1.0",
         "changelog": "Fixes episode and movie names that turned into release names when first played. To repair names that are already wrong, choose Refresh metadata, then Replace all metadata. Tested only against a fake debrid server.",
         "targetAbi": "12.4.0.0",
