@@ -33,6 +33,8 @@ public sealed class RelayHarness : IAsyncDisposable
 
     public RealDebridProvider Provider { get; private set; } = null!;
 
+    public StreamRelay Relay => _relay;
+
     public int LinkRequests => Fake.Requests.Count(r => r.Path == "/rest/1.0/unrestrict/link");
 
     public async Task StartAsync(RelayOptions? options = null)

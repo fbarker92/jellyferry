@@ -48,6 +48,16 @@ public class LibraryFolders
     }
 
     /// <summary>
+    /// Lists the top folders.
+    /// </summary>
+    /// <returns>The folders.</returns>
+    public IReadOnlyList<LibraryFolderInfo> List()
+    {
+        var active = GetActive();
+        return LibraryPlan.TopFolders.Select(f => new LibraryFolderInfo(f, Path.Combine(Root, f), active.Contains(f))).ToList();
+    }
+
+    /// <summary>
     /// Tells whether an item streams from the debrid service.
     /// </summary>
     /// <param name="item">A movie, episode, season or show.</param>

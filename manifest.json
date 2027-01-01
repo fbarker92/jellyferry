@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.10.0.0",
+        "changelog": "New Jellyferry status page: guided setup, tests for the account and sources, sync status, what is playing, and messages without keys or links. Library folders now exist before the first sync. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.10.0/jellyferry_0.10.0.0.zip",
+        "checksum": "c9ee3e5561f17121786b7a0c607b1f98",
+        "timestamp": "2027-01-01T17:06:36Z"
+      },
+      {
         "version": "0.9.0.0",
         "changelog": "Let chosen users add titles, each with an optional limit for 24 hours. They get an Add titles button in the web client and never see your API key or sources. Tested only against a fake debrid server.",
         "targetAbi": "12.4.0.0",

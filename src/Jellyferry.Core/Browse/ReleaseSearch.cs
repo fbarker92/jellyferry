@@ -19,6 +19,9 @@ public sealed class ReleaseSearch
     private static readonly TimeSpan _lifetime = TimeSpan.FromHours(1);
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
 
+    // In the public domain, and every source with movies should know it.
+    private static readonly ReleaseQuery _testQuery = new(new CatalogTitle("tt0063350", false, "Night of the Living Dead", 1968, null, null, []), null, null);
+
     private readonly HttpClient _httpClient;
     private readonly Func<IReadOnlyList<string>> _addresses;
     private readonly TimeProvider _time;
@@ -45,7 +48,7 @@ public sealed class ReleaseSearch
     /// <returns>The releases and any problems.</returns>
     public async Task<SearchResult> FindAsync(ReleaseQuery query, CancellationToken cancellationToken)
     {
-        var addresses = _addresses().Where(a => !string.IsNullOrWhiteSpace(a)).ToList();
+        var addresses = GetAddresses();
         if (addresses.Count == 0)
         {
             return new SearchResult([], ["No release source is connected yet. Add one in Jellyferry's settings."]);
@@ -66,6 +69,18 @@ public sealed class ReleaseSearch
     }
 
     /// <summary>
+    /// Tests each source with a search.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The outcome for each source.</returns>
+    public async Task<IReadOnlyList<SourceCheck>> CheckAsync(CancellationToken cancellationToken)
+        => await Task.WhenAll(GetAddresses().Select(async (address, i) =>
+        {
+            var (releases, problem) = await AskAsync(address, i + 1, _testQuery, cancellationToken).ConfigureAwait(false);
+            return new SourceCheck(Uri.TryCreate(address.Trim(), UriKind.Absolute, out var url) && url.Host.Length > 0 ? url.Host : $"Source {i + 1}", releases.Count, problem);
+        })).ConfigureAwait(false);
+
+    /// <summary>
     /// Gets a release from an earlier search.
     /// </summary>
     /// <param name="id">The ID from the search result.</param>
@@ -74,6 +89,8 @@ public sealed class ReleaseSearch
         => _found.TryGetValue(id, out var found) && found.Expires > _time.GetUtcNow()
             ? (found.Release, found.Query)
             : throw new BrowseException("This search is too old. Search again, then add the release.");
+
+    private List<string> GetAddresses() => _addresses().Where(a => !string.IsNullOrWhiteSpace(a)).ToList();
 
     private string Remember(Release release, ReleaseQuery query)
     {

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Jellyferry.Core.Library;
 using MediaBrowser.Common.Api;
@@ -49,10 +48,9 @@ public class LibraryController : ControllerBase
     [HttpGet]
     public ActionResult<LibraryInfo> GetLibrary()
     {
-        var active = _folders.GetActive();
         var corrected = _fixer.ListFixed();
         return new LibraryInfo(
-            LibraryPlan.TopFolders.Select(f => new LibraryFolderInfo(f, Path.Combine(_folders.Root, f), active.Contains(f))).ToList(),
+            _folders.List(),
             _sorter.List().Select(t => new TitleInfo(t.Title, t.Choice, t.IsAnime, t.Folder!, t.IsShown, corrected.Contains(t.Title))).ToList(),
             _fixer.ListFiles(null),
             Plugin.Instance!.Configuration.OnlyPicked);

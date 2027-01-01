@@ -104,6 +104,21 @@ public sealed class TitleFixer
     }
 
     /// <summary>
+    /// Names a file.
+    /// </summary>
+    /// <param name="fileId">The file ID.</param>
+    /// <returns>The title with its episode number, or null if it is not known.</returns>
+    public string? Describe(string fileId)
+    {
+        lock (_lock)
+        {
+            return _titles.TryGetValue(fileId, out var title) && _files.FirstOrDefault(f => f.File.Id == fileId) is { } file
+                ? title.Name + (file.Match is { Season: { } season, Episode: { } episode } ? FormattableString.Invariant($" S{season:00}E{episode:00}") : string.Empty)
+                : null;
+        }
+    }
+
+    /// <summary>
     /// Lists the titles that were corrected.
     /// </summary>
     /// <returns>The titles, as they are called now.</returns>

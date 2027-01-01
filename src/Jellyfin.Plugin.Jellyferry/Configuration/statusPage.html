@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Jellyferry status</title>
+</head>
+<body>
+    <div id="JellyferryStatusPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+        <style>
+            #JellyferryStatusPage .jf-step { display: flex; gap: 1em; padding: 1.1em 0; border-top: 1px solid rgba(128, 128, 128, .3); }
+            #JellyferryStatusPage .jf-step > div:not(.jf-mark) { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+            #JellyferryStatusPage .jf-mark { flex: none; width: 1.9em; height: 1.9em; line-height: 1.9em; border-radius: 50%; text-align: center; font-weight: bold; background: rgba(128, 128, 128, .3); }
+            #JellyferryStatusPage .jf-done > .jf-mark { background: #2e7d32; color: #fff; }
+            #JellyferryStatusPage .jf-wrong > .jf-mark { background: #c62828; color: #fff; }
+            #JellyferryStatusPage h3 { margin: .2em 0 .4em; }
+            #JellyferryStatusPage p { margin: .4em 0; }
+            #JellyferryStatusPage .jf-bar { display: flex; flex-wrap: wrap; gap: .75em; align-items: center; margin: .6em 0; }
+            #JellyferryStatusPage .jf-bar input { flex: 1 1 14em; min-width: 0; max-width: 26em; width: auto; font: inherit; padding: .5em .6em; box-sizing: border-box; }
+            #JellyferryStatusPage .jf-bar label { flex: none; min-width: 4em; }
+            #JellyferryStatusPage .jf-dim { opacity: .75; font-size: .9em; }
+            #JellyferryStatusPage .jf-row { padding: .75em 0; border-top: 1px solid rgba(128, 128, 128, .3); overflow-wrap: anywhere; }
+            #JellyferryStatusPage .jf-log { max-height: 26em; overflow: auto; }
+            #JellyferryStatusPage .jf-log .jf-row { padding: .45em 0; }
+            #JellyferryStatusPage .jf-bad { color: #ef5350; }
+            #JellyferryStatusPage h2 { margin-top: 1.6em; }
+            #JellyferryStatusPage [hidden] { display: none !important; }
+        </style>
+        <div data-role="content">
+            <div class="content-primary">
+                <h1>Jellyferry status</h1>
+                <p class="jf-summary" role="status">Loading…</p>
+                <div class="jf-step" data-step="account">
+                    <div class="jf-mark" aria-hidden="true">1</div>
+                    <div>
+                        <h3>Real-Debrid account</h3>
+                        <p class="jf-account" role="status"></p>
+                        <form class="jf-bar jf-key-form">
+                            <input class="emby-input jf-key" type="password" autocomplete="off" aria-label="Real-Debrid API key" />
+                            <button is="emby-button" type="submit" class="raised emby-button"><span>Save and test</span></button>
+                            <button is="emby-button" type="button" class="raised emby-button jf-test" hidden><span>Test again</span></button>
+                        </form>
+                        <p class="jf-dim">Find your API key at real-debrid.com/apitoken. It stays on this server.</p>
+                    </div>
+                </div>
+                <div class="jf-step" data-step="libraries">
+                    <div class="jf-mark" aria-hidden="true">2</div>
+                    <div>
+                        <h3>Libraries in Jellyfin</h3>
+                        <p class="jf-libraries-text" role="status"></p>
+                        <div class="jf-libraries"></div>
+                        <p class="jf-dim">To use a library you already have, add the folder to it under <a is="emby-linkbutton" class="button-link" href="#/dashboard/libraries">Libraries</a> instead. Anime can have its own libraries, see the <a is="emby-linkbutton" class="button-link" href="#/configurationpage?name=Jellyferry">settings</a>.</p>
+                    </div>
+                </div>
+                <div class="jf-step" data-step="sync">
+                    <div class="jf-mark" aria-hidden="true">3</div>
+                    <div>
+                        <h3>Sync</h3>
+                        <p class="jf-sync" role="status"></p>
+                        <p class="jf-sync-more jf-dim"></p>
+                        <div class="jf-bar">
+                            <button is="emby-button" type="button" class="raised emby-button jf-start"><span>Sync now</span></button>
+                            <a is="emby-linkbutton" class="raised emby-button jf-unknown" href="#/configurationpage?name=JellyferryBrowse" hidden><span>Sort unrecognised files</span></a>
+                        </div>
+                    </div>
+                </div>
+                <div class="jf-step" data-step="sources">
+                    <div class="jf-mark" aria-hidden="true">4</div>
+                    <div>
+                        <h3>Release sources (optional)</h3>
+                        <p class="jf-sources-text" role="status"></p>
+                        <div class="jf-sources"></div>
+                        <div class="jf-bar">
+                            <button is="emby-button" type="button" class="raised emby-button jf-test-sources"><span>Test the sources</span></button>
+                            <a is="emby-linkbutton" class="raised emby-button" href="#/configurationpage?name=Jellyferry"><span>Open the settings</span></a>
+                        </div>
+                    </div>
+                </div>
+                <h2>Playing now</h2>
+                <p class="jf-connections jf-dim"></p>
+                <div class="jf-streams"></div>
+                <h2>Messages</h2>
+                <p class="jf-dim">What Jellyferry logged since Jellyfin started, newest first. Keys, addresses and links are removed. File names are not.</p>
+                <div class="jf-bar"><button is="emby-button" type="button" class="raised emby-button jf-copy"><span>Copy for a bug report</span></button><span class="jf-copied jf-dim" role="status"></span></div>
+                <div class="jf-log" tabindex="0" role="region" aria-label="Messages"></div>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '47844dce-eb19-4a07-9506-778f3e18094b';
+                var page = document.querySelector('#JellyferryStatusPage');
+                var get = function (name) { return page.querySelector('.jf-' + name); };
+                var types = { Movies: 'movies', Shows: 'tvshows' };
+                var status = null;
+                var account = { state: 'unknown' };
+                var log = [];
+                var timer = null;
+                var sent = {};
+                var shownFolders = '';
+                var isStarting = false;
+
+                // Names come from other places, so they are only ever set as text.
+                function element(tag, className, text) {
+                    var e = document.createElement(tag);
+                    if (className) { e.className = className; }
+                    if (text) { e.textContent = text; }
+                    return e;
+                }
+
+                function call(path, type, query, body) {
+                    var headers = { Authorization: 'MediaBrowser Token="' + ApiClient.accessToken() + '"' };
+                    if (body) { headers['Content-Type'] = 'application/json'; }
+                    return fetch(ApiClient.getUrl(path, query), { method: type || 'GET', headers: headers, body: body && JSON.stringify(body) }).then(function (response) {
+                        return response.text().then(function (text) {
+                            var answer = {};
+                            try { answer = JSON.parse(text); } catch (e) { /* Not every answer has a body. */ }
+                            if (!response.ok) { throw new Error(answer.detail || answer.Detail || 'Something went wrong (HTTP ' + response.status + '). Try again.'); }
+                            return answer;
+                        });
+                    }, function () { throw new Error('The Jellyfin server could not be reached.'); });
+                }
+
+                function count(number, one, many) { return number + ' ' + (number === 1 ? one : many); }
+
+                function mark(step, state) {
+                    var e = page.querySelector('[data-step="' + step + '"]');
+                    e.classList.toggle('jf-done', state === 'done');
+                    e.classList.toggle('jf-wrong', state === 'wrong');
+                    var number = { account: '1', libraries: '2', sync: '3', sources: '4' }[step];
+                    e.querySelector('.jf-mark').textContent = state === 'done' ? '✓' : state === 'wrong' ? '!' : number;
+                }
+
+                function testAccount() {
+                    account = { state: 'testing' };
+                    showAccount();
+                    return call('Jellyferry/Status/Account', 'POST').then(function (found) {
+                        account = { state: found.IsPremium ? 'good' : 'bad', expires: found.ExpiresAt && new Date(found.ExpiresAt) };
+                        if (!found.IsPremium) { account.problem = 'The key works, but the account is not premium, so Real-Debrid will not stream.'; }
+                    }).catch(function (error) { account = { state: 'bad', problem: error.message }; }).then(showAll);
+                }
+
+                function showAccount() {
+                    get('key').placeholder = status.HasKey ? 'A key is saved. Enter another to replace it.' : 'API key';
+                    get('test').hidden = !status.HasKey;
+                    var days = account.expires ? Math.floor((account.expires - Date.now()) / 86400000) : null;
+                    get('account').textContent = !status.HasKey ? 'Enter your API key to connect your account.'
+                        : account.state === 'testing' ? 'Testing…'
+                        : account.state === 'bad' ? account.problem
+                        : account.state === 'good' ? 'Connected. ' + (account.expires ? 'Premium until ' + account.expires.toLocaleDateString([], { dateStyle: 'long' }) + (days < 14 ? ', in ' + count(Math.max(days, 0), 'day', 'days') : '') + '.' : 'The account is premium.')
+                        : '';
+                    mark('account', account.state === 'good' ? 'done' : account.state === 'bad' && status.HasKey ? 'wrong' : '');
+                }
+
+                function saveKey(e) {
+                    e.preventDefault();
+                    var key = get('key').value.trim();
+                    if (!key) { get('account').textContent = 'Enter an API key first.'; return; }
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.RealDebridApiKey = key;
+                        return ApiClient.updatePluginConfiguration(pluginId, config);
+                    }).then(function () {
+                        get('key').value = '';
+                        status.HasKey = true;
+                        return testAccount();
+                    }).catch(function () { get('account').textContent = 'The key could not be saved. Try again.'; });
+                }
+
+                function showLibraries() {
+                    var folders = status.Folders.filter(function (f) { return types[f.Name]; });
+                    var missing = folders.filter(function (f) { return !f.IsInLibrary; });
+                    mark('libraries', missing.length ? '' : 'done');
+                    get('libraries-text').textContent = !missing.length ? 'Your movies and shows each have a library.' : missing.length === folders.length ? 'Jellyfin needs a library for your movies and one for your shows.' : 'The ' + missing[0].Name.toLowerCase() + ' have no library yet.';
+
+                    // Only when something changed, so a name that is being typed stays.
+                    var key = JSON.stringify(missing);
+                    if (key === shownFolders) { return; }
+                    shownFolders = key;
+                    ApiClient.getJSON(ApiClient.getUrl('Library/VirtualFolders')).then(function (found) {
+                        return found.map(function (f) { return f.Name.toLowerCase(); });
+                    }, function () { return []; }).then(function (names) {
+                        get('libraries').replaceChildren.apply(get('libraries'), missing.map(function (folder) {
+                            var form = element('form', 'jf-bar');
+                            var label = element('label', '', folder.Name);
+                            var input = element('input', 'emby-input');
+                            var create = element('button', 'raised emby-button');
+                            var note = element('div', 'jf-dim');
+                            note.setAttribute('role', 'status');
+                            note.style.flexBasis = '100%';
+                            note.textContent = folder.Path;
+                            label.htmlFor = input.id = 'jf-name-' + folder.Name;
+                            input.required = true;
+                            input.maxLength = 80;
+                            input.value = names.indexOf(folder.Name.toLowerCase()) < 0 ? folder.Name : folder.Name + ' (Real-Debrid)';
+                            create.type = 'submit';
+                            create.appendChild(element('span', '', 'Create library'));
+                            create.setAttribute('aria-label', 'Create a library for ' + folder.Name.toLowerCase());
+                            form.append(label, input, create, note);
+                            form.addEventListener('submit', function (e) {
+                                e.preventDefault();
+                                var name = input.value.trim();
+                                if (names.indexOf(name.toLowerCase()) >= 0) { note.textContent = 'You already have a library with this name. Choose another.'; return; }
+                                create.disabled = true;
+                                note.textContent = 'Creating…';
+                                // With a scan, because its files can be there already, and then the sync changes nothing.
+                                call('Library/VirtualFolders', 'POST', { name: name, collectionType: types[folder.Name], paths: folder.Path, refreshLibrary: true }, { LibraryOptions: {} })
+                                    .then(load)
+                                    .then(function () { if (status.HasKey) { return startSync(); } })
+                                    .catch(function (error) { create.disabled = false; note.textContent = error.message; });
+                            });
+                            return form;
+                        }));
+                    });
+                }
+
+                function startSync() {
+                    isStarting = true;
+                    showSync();
+                    return call('Jellyferry/Status/Sync', 'POST').then(function () {
+                        return new Promise(function (resolve) { setTimeout(resolve, 1000); });
+                    }).then(load).catch(function (error) { get('sync').textContent = error.message; }).then(function () { isStarting = false; showSync(); });
+                }
+
+                function showSync() {
+                    var sync = status.Sync;
+                    var isRunning = sync.IsRunning || isStarting;
+                    var hasResult = typeof sync.Files === 'number';
+                    get('start').disabled = !status.HasKey || isRunning;
+                    var end = sync.LastEnd ? new Date(sync.LastEnd).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+                    get('sync').textContent = !status.HasKey ? 'Connect your account first.'
+                        : isRunning ? 'Syncing… ' + (sync.Percent ? Math.round(sync.Percent) + '%. ' : '') + 'The first sync takes about a minute for every 150 torrents.'
+                        : sync.IsFailed ? 'The last sync did not finish (' + end + '). ' + (sync.Problem || '') + ' Nothing was removed. It tries again every hour.'
+                        : hasResult ? count(sync.Files, 'file', 'files') + ' in your library. Last sync: ' + end + '.'
+                        : 'Not synced yet.';
+                    get('sync-more').textContent = !hasResult ? '' : [
+                        sync.Written ? sync.Written + ' added or changed last time' : '',
+                        sync.Removed ? sync.Removed + ' removed last time' : '',
+                        sync.Hidden ? count(sync.Hidden, 'title', 'titles') + ' hidden' : '',
+                        sync.Unrecognised ? count(sync.Unrecognised, 'file', 'files') + ' not recognised' : '',
+                        sync.Unread ? count(sync.Unread, 'torrent', 'torrents') + ' could not be read, next try at the next sync' : ''
+                    ].filter(Boolean).join(' · ');
+                    get('unknown').hidden = !sync.Unrecognised;
+                    mark('sync', !status.HasKey || isRunning ? '' : sync.IsFailed ? 'wrong' : hasResult ? 'done' : '');
+                }
+
+                function showSources() {
+                    get('test-sources').hidden = !status.Sources;
+                    get('sources-text').textContent = status.Sources ? count(status.Sources, 'source is', 'sources are') + ' connected, so you can add titles from Jellyfin.'
+                        : 'You only need these to add new titles from Jellyfin. What is in your account plays without them.';
+                }
+
+                function testSources() {
+                    get('test-sources').disabled = true;
+                    get('sources').replaceChildren(element('p', '', 'Searching for a well-known film at every source…'));
+                    call('Jellyferry/Status/Sources', 'POST').then(function (checks) {
+                        get('sources').replaceChildren.apply(get('sources'), checks.map(function (c) {
+                            return element('div', 'jf-row' + (c.Problem ? ' jf-bad' : ''), c.Problem || (c.Releases ? c.Name + ' works: it found ' + count(c.Releases, 'release', 'releases') + '.' : c.Name + ' answers, but did not find the test film. It may still know others.'));
+                        }));
+                        mark('sources', checks.some(function (c) { return c.Problem; }) ? 'wrong' : 'done');
+                    }).catch(function (error) { get('sources').replaceChildren(element('p', 'jf-bad', error.message)); })
+                        .then(function () { get('test-sources').disabled = false; });
+                }
+
+                function size(bytes) { return bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB'; }
+
+                function showStreams() {
+                    var now = Date.now();
+                    var next = {};
+                    get('connections').textContent = status.Connections + ' of ' + status.MaxConnections + ' connections to Real-Debrid in use';
+                    get('streams').replaceChildren.apply(get('streams'), status.Streams.length ? status.Streams.map(function (stream) {
+                        var before = sent[stream.Id];
+                        next[stream.Id] = { bytes: stream.Bytes, time: now };
+                        var speed = before && now > before.time ? Math.max(0, (stream.Bytes - before.bytes) * 8 / (now - before.time) / 1000) : null;
+                        var row = element('div', 'jf-row');
+                        row.append(element('div', '', stream.Name));
+                        stream.Viewers.forEach(function (v) {
+                            row.append(element('div', 'jf-dim', v.User + ' on ' + v.Device + (v.IsPaused ? ', paused' : '') + (v.IsTranscoded ? ', converted by Jellyfin' : '')));
+                        });
+                        if (!stream.Viewers.length) { row.append(element('div', 'jf-dim', 'Jellyfin is reading this file')); }
+                        row.append(element('div', 'jf-dim', [
+                            size(stream.Bytes) + ' sent',
+                            speed === null ? '' : speed < 0.05 ? 'nothing needed right now' : speed.toFixed(1) + ' Mbit/s',
+                            stream.Interruptions ? count(stream.Interruptions, 'interruption', 'interruptions') + ' repaired' : ''
+                        ].filter(Boolean).join(' · ')));
+                        return row;
+                    }) : [element('p', '', 'Nothing is playing from Real-Debrid.')]);
+                    sent = next;
+                }
+
+                function levelOf(line) { return typeof line.Level === 'number' ? ['Trace', 'Debug', 'Information', 'Warning', 'Error', 'Critical'][line.Level] : line.Level; }
+
+                function showLog() {
+                    get('log').replaceChildren.apply(get('log'), log.length ? log.map(function (line) {
+                        var level = levelOf(line);
+                        var row = element('div', 'jf-row');
+                        row.append(element('div', 'jf-dim' + (level === 'Error' || level === 'Critical' ? ' jf-bad' : ''), new Date(line.Time).toLocaleString() + (level === 'Information' ? '' : ' · ' + level)), element('div', '', line.Message));
+                        return row;
+                    }) : [element('p', '', 'No messages yet.')]);
+                }
+
+                function copyReport() {
+                    var sync = status.Sync;
+                    var text = ['Jellyferry ' + status.Version + ', Jellyfin ' + status.ServerVersion,
+                        'Account: ' + (status.HasKey ? account.state === 'good' ? 'works' : account.problem || 'not tested' : 'no key'),
+                        'Folders in libraries: ' + (status.Folders.filter(function (f) { return f.IsInLibrary; }).map(function (f) { return f.Name; }).join(', ') || 'none'),
+                        'Last sync: ' + (sync.LastEnd || 'never') + (sync.IsFailed ? ', failed: ' + (sync.Problem || 'no reason given') : '') + ', files: ' + (typeof sync.Files === 'number' ? sync.Files : 'unknown'),
+                        'Sources: ' + status.Sources, 'Connections: ' + status.Connections + ' of ' + status.MaxConnections, ''
+                    ].concat(log.map(function (l) { return l.Time + ' ' + levelOf(l) + ' ' + l.Message; })).join('\n');
+                    var area = element('textarea', '', text);
+                    area.style.cssText = 'position:fixed;opacity:0';
+                    page.appendChild(area);
+                    area.select();
+                    // The newer way needs HTTPS, which many home servers do not have.
+                    var isDone = document.execCommand('copy');
+                    area.remove();
+                    get('copied').textContent = isDone ? 'Copied. Check it for file names before you share it.' : 'Your browser did not allow copying.';
+                }
+
+                function showSummary() {
+                    var inUse = status.Folders.filter(function (f) { return types[f.Name]; }).every(function (f) { return f.IsInLibrary; });
+                    get('summary').textContent = !status.HasKey || !inUse || typeof status.Sync.Files !== 'number' && !status.Sync.IsFailed ? 'Follow steps 1 to 3 to get your Real-Debrid files into Jellyfin.'
+                        : account.state === 'bad' || status.Sync.IsFailed ? 'Something needs your attention.'
+                        : account.state !== 'good' ? 'Checking…'
+                        : status.Sync.Files ? 'Everything works. Your titles are in your Jellyfin libraries.' : 'Everything works, but there is nothing to show yet. Add something to your Real-Debrid account, then sync.';
+                }
+
+                function showAll() {
+                    showAccount();
+                    showLibraries();
+                    showSync();
+                    showSources();
+                    showSummary();
+                }
+
+                function load() {
+                    return Promise.all([call('Jellyferry/Status'), call('Jellyferry/Status/Log')]).then(function (found) {
+                        status = found[0];
+                        var isNew = JSON.stringify(log) !== JSON.stringify(found[1]);
+                        log = found[1];
+                        showAll();
+                        showStreams();
+                        if (isNew || !log.length) { showLog(); }
+                    });
+                }
+
+                function poll() {
+                    clearTimeout(timer);
+                    return load().catch(function (error) { get('summary').textContent = error.message; }).then(function () {
+                        if (document.body.contains(page)) { timer = setTimeout(poll, status && status.Sync.IsRunning ? 2000 : 5000); }
+                    });
+                }
+
+                get('key-form').addEventListener('submit', saveKey);
+                get('test').addEventListener('click', testAccount);
+                get('start').addEventListener('click', startSync);
+                get('test-sources').addEventListener('click', testSources);
+                get('copy').addEventListener('click', copyReport);
+                page.addEventListener('pageshow', function () {
+                    sent = {};
+                    shownFolders = '';
+                    poll().then(function () { if (status && status.HasKey) { testAccount(); } });
+                });
+                page.addEventListener('pagehide', function () { clearTimeout(timer); });
+            })();
+        </script>
+    </div>
+</body>
+</html>

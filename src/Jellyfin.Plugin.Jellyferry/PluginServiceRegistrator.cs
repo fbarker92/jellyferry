@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -46,10 +47,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<LinkCache>(),
             CreateClient(Timeout.InfiniteTimeSpan),
             new RelayOptions { MaxConnections = GetPlugin().Configuration.MaxConnections },
-            services.GetRequiredService<ILogger<StreamRelay>>()));
+            GetLogger<StreamRelay>(services)));
         serviceCollection.AddSingleton(_ => new UrlSigner(SigningKeyFile.LoadOrCreate(
             Path.Combine(GetPlugin().DataFolderPath, "signing.key"))));
         serviceCollection.AddSingleton<RelayUrls>();
+        serviceCollection.AddSingleton<SyncHistory>();
+        serviceCollection.AddSingleton(_ => new LogBuffer(ReadSecrets, TimeProvider.System));
         AddBrowser(serviceCollection);
         serviceCollection.Configure<MvcOptions>(options => options.Filters.Add<HideRelaySourceFilter>());
         Wrap<IMediaSourceManager>(serviceCollection, (_, inner) => LocalSourceProxy.Wrap(inner));
@@ -61,7 +64,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 inner,
                 item => GetPlugin().Configuration.ShowCloud && folders.Value.IsStreamed(item),
                 Path.Combine(services.GetRequiredService<IApplicationPaths>().CachePath, "jellyferry"),
-                services.GetRequiredService<ILogger<CloudBadgeProxy>>());
+                GetLogger<CloudBadgeProxy>(services));
         });
     }
 
@@ -74,16 +77,16 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             Path.Combine(GetPlugin().DataFolderPath, "titles.json"),
             TimeSpan.FromMilliseconds(250),
             TimeProvider.System,
-            services.GetRequiredService<ILogger<TitleSorter>>()));
+            GetLogger<TitleSorter>(services)));
         serviceCollection.AddSingleton(services => new TitleFixer(
             Path.Combine(GetPlugin().DataFolderPath, "fixes.json"),
-            services.GetRequiredService<ILogger<TitleFixer>>()));
+            GetLogger<TitleFixer>(services)));
         serviceCollection.AddSingleton<LibraryFolders>();
         serviceCollection.AddSingleton(_ => new Resolutions(() => GetPlugin().Configuration));
         serviceCollection.AddSingleton<IStartupFilter>(_ => new WebScriptFilter(() => Plugin.Instance?.Configuration.ShowChangeSource == true || Plugin.Instance?.Configuration.AccessRules.Length > 0));
         serviceCollection.AddSingleton(services => new BrowseAccess(
             () => GetPlugin().Configuration,
-            new AddLimiter(Path.Combine(GetPlugin().DataFolderPath, "limits.json"), TimeProvider.System, services.GetRequiredService<ILogger<AddLimiter>>())));
+            new AddLimiter(Path.Combine(GetPlugin().DataFolderPath, "limits.json"), TimeProvider.System, GetLogger<AddLimiter>(services))));
         serviceCollection.AddSingleton(services => new ReleaseAdder(
             services.GetRequiredService<RealDebridProvider>(),
             services.GetRequiredService<ReleaseSearch>(),
@@ -92,9 +95,24 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             Path.Combine(GetPlugin().DataFolderPath, "added.json"),
             () => services.GetRequiredService<ITaskManager>().QueueScheduledTask<SyncTask>(),
             TimeSpan.FromSeconds(3),
-            services.GetRequiredService<ILogger<ReleaseAdder>>(),
+            GetLogger<ReleaseAdder>(services),
             () => GetPlugin().Configuration.PreferredLanguage));
         serviceCollection.AddHostedService<AdderService>();
+    }
+
+    private static ILogger<T> GetLogger<T>(IServiceProvider services)
+        => services.GetRequiredService<LogBuffer>().Wrap(services.GetRequiredService<ILogger<T>>());
+
+    // Messages never hold these on purpose. This is for the one that does by mistake.
+    private static IEnumerable<string> ReadSecrets()
+    {
+        if (Plugin.Instance?.Configuration is not { } configuration)
+        {
+            return [];
+        }
+
+        var sources = configuration.ReleaseSources.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim());
+        return sources.SelectMany(s => Uri.TryCreate(s, UriKind.Absolute, out var url) ? [s, url.Host] : new[] { s }).Append(configuration.RealDebridApiKey.Trim());
     }
 
     private static void Wrap<T>(IServiceCollection services, Func<IServiceProvider, T, T> wrap)

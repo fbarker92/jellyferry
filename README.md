@@ -5,7 +5,7 @@ stream through your Jellyfin server. The debrid service sees only the server, an
 receive an API key or a direct link.
 
 **Status: early development.** Playback and library sync work. You can browse for
-titles, hide them and fix wrong matches as an administrator. Testing with real Real-Debrid accounts has been limited.
+titles, hide them and fix wrong matches as an administrator, and a status page helps with setup. Testing with real Real-Debrid accounts has been limited.
 
 ## Before you use it
 
@@ -23,12 +23,25 @@ restart.
    https://raw.githubusercontent.com/fbarker92/jellyferry/main/manifest.json
    ```
 2. Install **Jellyferry** from the plugin list, then restart Jellyfin.
-3. Open Jellyferry's settings and enter your Real-Debrid API key.
+3. Open **Dashboard > Jellyferry status** and follow the steps there: enter your Real-Debrid API key, create a library
+   for movies and one for shows, and let it sync. The titles then appear in Jellyfin.
 
-4. The settings page shows the library folders. Under **Dashboard > Libraries**, add `Movies` as a **Movies**
-   library and `Shows` as a **Shows** library. The two anime folders are optional, see below. You can also add them as extra folders to libraries you
-   already have. A movie you already own then shows up twice, unless you group the two yourself.
-5. Under **Dashboard > Scheduled Tasks**, run **Sync debrid library**. After that it runs every hour.
+To use libraries you already have, add Jellyferry's `Movies` and `Shows` folders to them under **Dashboard > Libraries**
+instead. The page shows where the folders are. A movie you already own then shows up twice, unless you group the two
+yourself. The two anime folders are optional, see below. Sync runs every hour and after every start of Jellyfin.
+
+## When something does not work
+
+**Dashboard > Jellyferry status** shows, to administrators only:
+
+- whether Real-Debrid accepts your key, and until when the account is premium
+- whether the last sync finished, and why not
+- whether each of your release sources answers. The test searches for one old film in the public domain
+- what is playing from Real-Debrid, for whom, and how fast
+- Jellyferry's own messages since Jellyfin started
+
+**Copy for a bug report** copies the state and the messages. API keys, addresses and links are taken out, but names of
+files and folders are not, so read it before you share it. Do not share Jellyfin's own log: it holds signed links.
 
 ## How sync works
 

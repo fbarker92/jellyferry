@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -41,6 +42,7 @@ public sealed class StreamRelay : IDisposable
     private readonly RelayOptions _options;
     private readonly ILogger<StreamRelay> _logger;
     private readonly ConcurrencyLimiter _connections;
+    private readonly StreamActivity _activity = new(TimeProvider.System);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamRelay"/> class.
@@ -58,11 +60,27 @@ public sealed class StreamRelay : IDisposable
         _logger = logger;
         _connections = new ConcurrencyLimiter(new ConcurrencyLimiterOptions
         {
-            PermitLimit = Math.Max(1, options.MaxConnections),
+            PermitLimit = MaxConnections,
             QueueLimit = 1000,
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst
         });
     }
+
+    /// <summary>
+    /// Gets the most connections that can be open at once.
+    /// </summary>
+    public int MaxConnections => Math.Max(1, _options.MaxConnections);
+
+    /// <summary>
+    /// Gets the connections that are open now.
+    /// </summary>
+    public int OpenConnections => MaxConnections - (int)(_connections.GetStatistics()?.CurrentAvailablePermits ?? MaxConnections);
+
+    /// <summary>
+    /// Lists the files that were streamed in the last minutes.
+    /// </summary>
+    /// <returns>The files, the latest first.</returns>
+    public IReadOnlyList<FileActivity> ListActivity() => _activity.List();
 
     /// <summary>
     /// Relays one request. The caller must already have checked the signature.
@@ -85,7 +103,8 @@ public sealed class StreamRelay : IDisposable
                 return;
             }
 
-            await SendAsync(fileId, context, aborted).ConfigureAwait(false);
+            using var activity = _activity.Open(fileId);
+            await SendAsync(fileId, context, activity, aborted).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (aborted.IsCancellationRequested)
         {
@@ -162,7 +181,7 @@ public sealed class StreamRelay : IDisposable
         }
     }
 
-    private async Task SendAsync(string fileId, HttpContext context, CancellationToken aborted)
+    private async Task SendAsync(string fileId, HttpContext context, StreamActivity.Connection activity, CancellationToken aborted)
     {
         var isHead = HttpMethods.IsHead(context.Request.Method);
         var attempts = new Attempts(_options);
@@ -203,6 +222,7 @@ public sealed class StreamRelay : IDisposable
                     await context.Response.Body.WriteAsync(buffer.AsMemory(0, count), aborted).ConfigureAwait(false);
                     remaining -= count;
                     attempts.AddProgress(count);
+                    activity.AddBytes(count);
                     continue;
                 }
 
@@ -218,6 +238,7 @@ public sealed class StreamRelay : IDisposable
 
                 var next = new ContentRangeHeaderValue(range.To!.Value - remaining.Value + 1, range.To.Value, range.Length!.Value);
                 _logger.LogInformation("The stream for file {FileId} broke ({Failure}); continuing at byte {Offset}", fileId, failure ?? "early end", next.From);
+                activity.AddInterruption();
                 connection.Dispose();
                 connection = await OpenAsync(fileId, link => CreateNextRequest(link, next), next, attempts, aborted).ConfigureAwait(false);
             }

@@ -35,6 +35,7 @@ public class SyncTask : IScheduledTask
     private readonly LibraryFolders _folders;
     private readonly ILibraryManager _libraryManager;
     private readonly ILibraryMonitor _libraryMonitor;
+    private readonly SyncHistory _history;
     private readonly ILogger<SyncTask> _logger;
 
     /// <summary>
@@ -48,6 +49,8 @@ public class SyncTask : IScheduledTask
     /// <param name="folders">The library folders.</param>
     /// <param name="libraryManager">Jellyfin's library manager.</param>
     /// <param name="libraryMonitor">Jellyfin's file change monitor.</param>
+    /// <param name="history">Remembers the result.</param>
+    /// <param name="log">Keeps the messages for the status page.</param>
     /// <param name="logger">The logger.</param>
     public SyncTask(
         IDebridProvider provider,
@@ -58,6 +61,8 @@ public class SyncTask : IScheduledTask
         LibraryFolders folders,
         ILibraryManager libraryManager,
         ILibraryMonitor libraryMonitor,
+        SyncHistory history,
+        LogBuffer log,
         ILogger<SyncTask> logger)
     {
         _provider = provider;
@@ -68,7 +73,8 @@ public class SyncTask : IScheduledTask
         _folders = folders;
         _libraryManager = libraryManager;
         _libraryMonitor = libraryMonitor;
-        _logger = logger;
+        _history = history;
+        _logger = log.Wrap(logger);
     }
 
     /// <inheritdoc />
@@ -107,6 +113,7 @@ public class SyncTask : IScheduledTask
             plugin.Configuration.OnlyPicked,
             _removalDelay);
         var result = await sync.RunAsync(progress, cancellationToken).ConfigureAwait(false);
+        _history.Last = result;
 
         _logger.LogInformation(
             "Sync finished: {Written} files written, {Removed} removed, {Total} in the library, {Hidden} titles hidden, {Unmatched} not recognised, {Unread} torrents unread",
