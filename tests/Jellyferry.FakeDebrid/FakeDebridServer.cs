@@ -15,7 +15,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyferry.FakeDebrid;
 
-public sealed record LoggedRequest(string Method, string Path, string? Range, string? RemoteIp, int Status);
+public sealed record LoggedRequest(string Method, string Path, string? Range, string? RemoteIp)
+{
+    /// <summary>Gets or sets the answer, or 0 while the request is running.</summary>
+    public int Status { get; set; }
+}
 
 /// <summary>
 /// Imitates the documented Real-Debrid endpoints the plugin uses. Each media file is one torrent
@@ -61,6 +65,13 @@ public sealed partial class FakeDebridServer : IAsyncDisposable
                 Interlocked.Increment(ref _activeDownloads);
             }
 
+            // Logged on arrival: a client can see its connection break before this request ends here.
+            var entry = new LoggedRequest(context.Request.Method, context.Request.Path, context.Request.Headers.Range, context.Connection.RemoteIpAddress?.ToString());
+            if (context.Request.Path != "/log" && !context.Request.Path.StartsWithSegments("/control"))
+            {
+                Requests.Enqueue(entry);
+            }
+
             try
             {
                 await Task.Delay(ReplyDelay);
@@ -89,15 +100,7 @@ public sealed partial class FakeDebridServer : IAsyncDisposable
                     Interlocked.Decrement(ref _activeDownloads);
                 }
 
-                if (context.Request.Path != "/log" && !context.Request.Path.StartsWithSegments("/control"))
-                {
-                    Requests.Enqueue(new LoggedRequest(
-                        context.Request.Method,
-                        context.Request.Path,
-                        context.Request.Headers.Range,
-                        context.Connection.RemoteIpAddress?.ToString(),
-                        context.Response.StatusCode));
-                }
+                entry.Status = context.Response.StatusCode;
             }
         });
 
