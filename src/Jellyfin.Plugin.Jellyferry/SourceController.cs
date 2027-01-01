@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -112,14 +111,14 @@ public class SourceController : ControllerBase
     [HttpPost("Releases/{releaseId}")]
     public async Task<ActionResult<AddedRelease>> Change([FromRoute] Guid itemId, [FromRoute] string releaseId)
     {
-        if (FindItem(itemId) is null)
+        if (FindItem(itemId) is not { } item)
         {
             return NotFound();
         }
 
         try
         {
-            return BrowseController.HideTried(await _adder.AddAsync(releaseId, null, true, BrowseAccess.GetId(User), CancellationToken.None).ConfigureAwait(false));
+            return BrowseController.HideTried(await _adder.AddAsync(releaseId, null, true, new Requester(BrowseAccess.GetId(User), [_folders.FindOwner(item)]), CancellationToken.None).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is BrowseException or DebridException)
         {
@@ -146,8 +145,7 @@ public class SourceController : ControllerBase
         }
 
         // The new release must get the same name, or it would not become a version of this title.
-        var path = Path.GetRelativePath(_folders.Root, item.Path).Replace('\\', '/');
-        var title = _sorter.FindByPath(path) ?? throw new BrowseException("Jellyferry does not know this title yet. Run the sync first.");
+        var title = _sorter.FindByPath(_folders.GetRelativePath(item)) ?? throw new BrowseException("Jellyferry does not know this title yet. Run the sync first.");
         return new ReleaseQuery(new CatalogTitle(id, title.IsShow, title.Name, title.Year, null, null, []), season, episode);
     }
 }

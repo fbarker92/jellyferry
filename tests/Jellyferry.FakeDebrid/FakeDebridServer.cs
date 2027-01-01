@@ -20,7 +20,7 @@ public sealed record LoggedRequest(string Method, string Path, string? Range, st
 /// <summary>
 /// Imitates the documented Real-Debrid endpoints the plugin uses. Each media file is one torrent
 /// that also holds an unselected text file, so file numbers and link positions differ.
-/// An optional library.txt adds torrents that reuse those files: name|path=file number|path=file number...
+/// An optional library.txt adds torrents that reuse those files: name|path=file number|path=file number... The number can also be "srt" for a made-up subtitle file.
 /// </summary>
 public sealed partial class FakeDebridServer : IAsyncDisposable
 {
@@ -29,12 +29,14 @@ public sealed partial class FakeDebridServer : IAsyncDisposable
     private readonly List<FakeTorrent> _torrents;
     private readonly ConcurrentDictionary<string, string> _downloads = new();
     private readonly ConcurrentDictionary<string, List<(string Path, string File)>> _offers = new();
+    private readonly string _subtitle = Path.Combine(Path.GetTempPath(), $"fake-{Guid.NewGuid():N}.srt");
     private int _lastAdded;
     private int _activeDownloads;
     private int _temporaryLinkErrors;
 
     public FakeDebridServer(string mediaFolder, string apiKey, string listenUrl)
     {
+        File.WriteAllLines(_subtitle, Enumerable.Range(0, 60).SelectMany(i => new[] { $"{i + 1}", $"{TimeSpan.FromSeconds(i * 5):hh\\:mm\\:ss},000 --> {TimeSpan.FromSeconds((i * 5) + 4):hh\\:mm\\:ss},000", $"Fake subtitle {i + 1}", string.Empty }));
         var files = Directory.GetFiles(mediaFolder).Where(f => !f.EndsWith(".txt")).Order(StringComparer.Ordinal).ToArray();
         _torrents = files.Select((f, i) => new FakeTorrent("FAKE" + i.ToString("D4"), Path.GetFileNameWithoutExtension(f), [("/" + Path.GetFileName(f), f)])).ToList();
         var library = Path.Combine(mediaFolder, "library.txt");
@@ -43,7 +45,7 @@ public sealed partial class FakeDebridServer : IAsyncDisposable
             _torrents.AddRange(File.ReadLines(library).Where(l => l.Length > 0).Select((line, i) => new FakeTorrent(
                 "LIB" + i.ToString("D4"),
                 line.Split('|')[0],
-                line.Split('|')[1..].Select(p => (p.Split('=')[0], files[int.Parse(p.Split('=')[1])])).ToList())));
+                line.Split('|')[1..].Select(p => (p.Split('=')[0], p.EndsWith("=srt") ? _subtitle : files[int.Parse(p.Split('=')[1])])).ToList())));
         }
 
         var builder = WebApplication.CreateSlimBuilder();
@@ -236,7 +238,11 @@ public sealed partial class FakeDebridServer : IAsyncDisposable
 
     public Task WaitAsync() => ((IHost)_app).WaitForShutdownAsync();
 
-    public ValueTask DisposeAsync() => _app.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        File.Delete(_subtitle);
+        return _app.DisposeAsync();
+    }
 
     private IResult Download(string token, HttpContext context)
     {
@@ -307,9 +313,9 @@ public sealed partial class FakeDebridServer : IAsyncDisposable
     // Release sources that offer made-up releases of whatever is asked for. Their names do not hold the title.
     private void MapSources(string[] files)
     {
-        void Offer(string name, params string[] paths) => _offers[name] = paths.Select((p, i) => (p, files[i % files.Length])).ToList();
+        void Offer(string name, params string[] paths) => _offers[name] = paths.Select((p, i) => (p, p.EndsWith(".srt") ? _subtitle : files[i % files.Length])).ToList();
 
-        Offer("Fake.Movie.1999.1080p.BluRay.x264", "/Fake.Movie.1999.1080p.BluRay.x264.mkv", "/Sample/sample.mkv");
+        Offer("Fake.Movie.1999.1080p.BluRay.x264", "/Fake.Movie.1999.1080p.BluRay.x264.mkv", "/Sample/sample.mkv", "/Subs/2_English.srt");
         Offer("Fake.Movie.1999.2160p.WEB.x265", "/Fake.Movie.1999.2160p.WEB.x265.mkv");
         Offer("Fake.Movie.1999.720p.REFUSED", "/a.mkv");
         Offer("Fake.Movie.1999.480p.ARCHIVE", "/movie.rar");

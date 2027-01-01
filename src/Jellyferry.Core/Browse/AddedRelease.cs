@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Jellyferry.Core.Library;
 
 namespace Jellyferry.Core.Browse;
@@ -18,4 +19,5 @@ namespace Jellyferry.Core.Browse;
 /// <param name="Preferred">When a user changed to this release. The latest one plays first.</param>
 /// <param name="AddedBy">The ID of the user who added it. Null for releases from before version 0.9.</param>
 /// <param name="LibraryId">The torrent ID in the library, if the service gave the finished torrent another one.</param>
-public sealed record AddedRelease(string TorrentId, string Name, PickedTitle Pick, DateTimeOffset Added, TorrentState State, double Percent, string? Problem, bool IsOurs, ReleaseRequest? Request = null, DateTimeOffset? Preferred = null, Guid? AddedBy = null, string? LibraryId = null);
+/// <param name="Libraries">The users whose own libraries it goes to. An empty ID, or null, stands for the libraries that are not anybody's own.</param>
+public sealed record AddedRelease(string TorrentId, string Name, PickedTitle Pick, DateTimeOffset Added, TorrentState State, double Percent, string? Problem, bool IsOurs, ReleaseRequest? Request = null, DateTimeOffset? Preferred = null, Guid? AddedBy = null, string? LibraryId = null, IReadOnlyList<Guid>? Libraries = null);

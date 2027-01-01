@@ -51,7 +51,7 @@ public class LibraryController : ControllerBase
         var corrected = _fixer.ListFixed();
         return new LibraryInfo(
             _folders.List(),
-            _sorter.List().Select(t => new TitleInfo(t.Title, t.Choice, t.IsAnime, t.Folder!, t.IsShown, corrected.Contains(t.Title))).ToList(),
+            _sorter.List().Select(t => new TitleInfo(t.Title, t.Choice, t.IsAnime, t.Folder!, t.IsShown, corrected.Contains(t.Title), t.Owners ?? [], t.IsShared)).ToList(),
             _fixer.ListFiles(null),
             Plugin.Instance!.Configuration.OnlyPicked);
     }

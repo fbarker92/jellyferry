@@ -113,6 +113,33 @@ Jellyfin's web client. It may take a reload to appear. Native apps have no such 
 
 Debrid accounts are usually meant for one person. Check the terms before you share yours.
 
+### A library for each user
+
+Tick **Own library** next to a user, and what they add from then on goes to their own folders instead of everyone's.
+Then open the status page: it creates the libraries for these folders and lists who else can see them. Jellyfin shows a
+new library to everyone who may see all libraries, so press **Show it only to …** to change that. Administrators always
+see everything.
+
+- What was in the account before stays where it was. If two users add the same title, each has it in their own library.
+- Anime is not kept apart in these libraries. If you hide a title, it is hidden for everyone.
+- If you untick it again, the titles move to everyone's folders, so everyone can see them.
+
+### A limit on streams
+
+Under **Streams at the same time**, set how many devices a user may play debrid titles on at once. At the limit,
+Jellyfin's web client says that the title cannot be played due to rate limits. This is meant for a household, not as
+protection: an app that does not ask the server before it plays gets past it, and so can two devices that start at the same moment.
+
+## Subtitles
+
+Subtitles inside a video work as in any other file. If a release has separate subtitle files (`.srt`, `.ass`, `.ssa` or
+`.vtt`), Jellyferry fetches up to eight the first time the title plays and puts them next to it. The viewer's subtitle
+language comes first, then your preferred language, then English. They are deleted together with the title.
+
+Real-Debrid only keeps the files that were chosen when a release was added. **Ask Real-Debrid for subtitle files too**
+does that for new releases. It is off by default and not tested with a real account: Real-Debrid may pack several files
+into an archive, which cannot be played.
+
 ## Choose what is shown
 
 The settings offer two modes. **Everything in the account** is the default. With **Only what I pick**, Jellyfin
@@ -183,6 +210,11 @@ You need Docker only; the .NET 10 SDK runs in a container.
 dev/dotnet.sh test    # tests, against a fake debrid server
 dev/up.sh             # Jellyfin 12.4 at http://localhost:8096, login in dev/dev.env
 ```
+
+To release a version, raise it in `Directory.Build.props`, describe it in `CHANGELOG.md`, and push a tag like `v1.2.3` on
+`main`. GitHub Actions then runs the tests, installs the package on a clean Jellyfin and updates another from the
+version before, publishes the release and adds it to `manifest.json`. `dev/release.py` and `dev/install-test.py` do the
+same steps on your computer.
 
 To reach the test server from a phone or TV, run `JELLYFERRY_BIND=0.0.0.0 dev/up.sh`. The login is
 public, so do this only on a network you trust.

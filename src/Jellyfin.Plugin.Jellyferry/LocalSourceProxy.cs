@@ -28,16 +28,19 @@ public class LocalSourceProxy : DispatchProxy
 
     private readonly ConcurrentDictionary<string, DateTime> _failed = new(StringComparer.OrdinalIgnoreCase);
     private IMediaSourceManager? _inner;
+    private Func<BaseItem, User?, Task<bool>>? _fetchSubtitles;
 
     /// <summary>
     /// Wraps a media source manager.
     /// </summary>
     /// <param name="inner">Jellyfin's own manager.</param>
+    /// <param name="fetchSubtitles">Gets the subtitle files of a version, and tells whether there are new ones.</param>
     /// <returns>The wrapped manager.</returns>
-    public static IMediaSourceManager Wrap(IMediaSourceManager inner)
+    public static IMediaSourceManager Wrap(IMediaSourceManager inner, Func<BaseItem, User?, Task<bool>>? fetchSubtitles = null)
     {
         var proxy = Create<IMediaSourceManager, LocalSourceProxy>();
         ((LocalSourceProxy)(object)proxy)._inner = inner;
+        ((LocalSourceProxy)(object)proxy)._fetchSubtitles = fetchSubtitles;
         return proxy;
     }
 
@@ -64,7 +67,8 @@ public class LocalSourceProxy : DispatchProxy
     private async Task<IReadOnlyList<MediaSourceInfo>> GetPlaybackSourcesAsync(BaseItem item, User? user, bool substitute, CancellationToken cancellationToken)
     {
         var known = await _inner!.GetPlaybackMediaSources(item, user, false, substitute, cancellationToken).ConfigureAwait(false);
-        if (!NeedsProbe(item, known))
+        var changed = await FetchSubtitlesAsync(item, known, user).ConfigureAwait(false);
+        if (changed.Count == 0 && !NeedsProbe(item, known))
         {
             return MarkLocal(known);
         }
@@ -72,12 +76,43 @@ public class LocalSourceProxy : DispatchProxy
         var names = GetNames(known);
         try
         {
-            return MarkLocal(await ProbeAsync(item, user, substitute, cancellationToken).ConfigureAwait(false));
+            foreach (var version in changed)
+            {
+                await RefreshAsync(version, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (changed.Count > 0)
+            {
+                known = await _inner.GetPlaybackMediaSources(item, user, false, substitute, cancellationToken).ConfigureAwait(false);
+            }
+
+            return MarkLocal(NeedsProbe(item, known) ? await ProbeAsync(item, user, substitute, cancellationToken).ConfigureAwait(false) : known);
         }
         finally
         {
             await RestoreNamesAsync(item, names).ConfigureAwait(false);
         }
+    }
+
+    // With its own view of the folder, because Jellyfin's would not show files that are new.
+    private static Task RefreshAsync(BaseItem version, CancellationToken cancellationToken)
+        => version.RefreshMetadata(
+            new MetadataRefreshOptions(new DirectoryService(BaseItem.FileSystem)) { EnableRemoteContentProbe = true, MetadataRefreshMode = MetadataRefreshMode.FullRefresh },
+            cancellationToken);
+
+    private async Task<List<BaseItem>> FetchSubtitlesAsync(BaseItem item, IReadOnlyList<MediaSourceInfo> sources, User? user)
+    {
+        if (_fetchSubtitles is null)
+        {
+            return [];
+        }
+
+        var versions = sources.Where(IsRelay)
+            .Select(s => Guid.TryParse(s.Id, out var id) ? id == item.Id ? item : BaseItem.LibraryManager?.GetItemById(id) : null)
+            .OfType<BaseItem>()
+            .ToList();
+        var isNew = await Task.WhenAll(versions.Select(v => _fetchSubtitles(v, user))).ConfigureAwait(false);
+        return versions.Where((_, i) => isNew[i]).ToList();
     }
 
     private async Task<IReadOnlyList<MediaSourceInfo>> ProbeAsync(BaseItem item, User? user, bool substitute, CancellationToken cancellationToken)
@@ -90,9 +125,7 @@ public class LocalSourceProxy : DispatchProxy
         {
             if (Guid.TryParse(source.Id, out var id) && id != item.Id && BaseItem.LibraryManager?.GetItemById(id) is { IsShortcut: true } version)
             {
-                await version.RefreshMetadata(
-                    new MetadataRefreshOptions(new DirectoryService(BaseItem.FileSystem)) { EnableRemoteContentProbe = true, MetadataRefreshMode = MetadataRefreshMode.FullRefresh },
-                    cancellationToken).ConfigureAwait(false);
+                await RefreshAsync(version, cancellationToken).ConfigureAwait(false);
             }
         }
 

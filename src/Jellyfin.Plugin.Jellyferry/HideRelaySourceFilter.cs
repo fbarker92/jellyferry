@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using Jellyferry.Core.Browse;
+using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
 using MediaBrowser.Model.Querying;
@@ -21,6 +22,7 @@ namespace Jellyfin.Plugin.Jellyferry;
 /// </remarks>
 public sealed class HideRelaySourceFilter : IResultFilter
 {
+    private readonly StreamLimits _limits;
     private readonly Func<ClaimsPrincipal, IReadOnlyList<MediaSourceInfo>, IReadOnlyList<MediaSourceInfo>> _sort;
 
     /// <summary>
@@ -28,8 +30,12 @@ public sealed class HideRelaySourceFilter : IResultFilter
     /// </summary>
     /// <param name="resolutions">Knows the wanted resolution.</param>
     /// <param name="adder">Knows which releases a user changed to.</param>
-    public HideRelaySourceFilter(Resolutions resolutions, ReleaseAdder adder)
-        => _sort = (user, sources) => VersionOrder.Sort(sources, resolutions.Get(user), id => adder.GetPreferred(id));
+    /// <param name="limits">Knows whether a user may start another stream.</param>
+    public HideRelaySourceFilter(Resolutions resolutions, ReleaseAdder adder, StreamLimits limits)
+    {
+        _sort = (user, sources) => VersionOrder.Sort(sources, resolutions.Get(user), id => adder.GetPreferred(id));
+        _limits = limits;
+    }
 
     /// <inheritdoc />
     public void OnResultExecuting(ResultExecutingContext context)
@@ -38,6 +44,10 @@ public sealed class HideRelaySourceFilter : IResultFilter
         var user = context.HttpContext.User;
         switch ((context.Result as ObjectResult)?.Value)
         {
+            case PlaybackInfoResponse playback when playback.MediaSources?.Any(s => RelayController.IsRelayPath(s.Path)) == true && _limits.IsReached(user):
+                playback.MediaSources = [];
+                playback.ErrorCode = PlaybackErrorCode.RateLimitExceeded;
+                break;
             case PlaybackInfoResponse playback:
                 playback.MediaSources = _sort(user, playback.MediaSources ?? []);
                 Hide(playback.MediaSources);

@@ -243,7 +243,7 @@
                     get('titles').replaceChildren.apply(get('titles'), found.slice(0, maxRows).map(function (item) {
                         var row = element('div', 'jf-row');
                         var text = element('div');
-                        var status = element('div', 'jf-dim', (item.IsShown ? 'In ' + item.Folder : 'Hidden') + (item.IsFixed ? ' · Match corrected' : ''));
+                        var status = element('div', 'jf-dim', (item.IsShown ? 'In ' + placesOf(item) : 'Hidden') + (item.IsFixed ? ' · Match corrected' : ''));
                         status.setAttribute('role', 'status');
                         var name = nameOf(item.Title);
                         text.append(element('div', '', name), status);
@@ -268,6 +268,8 @@
                                 return item.IsShown ? 'Saved. It appears ' + nextSync : 'Saved. It leaves Jellyfin ' + nextSync;
                             });
                         });
+                        // The own libraries have no folder for anime.
+                        select.hidden = item.IsShown && !item.IsShared;
                         actions.append(select, visibility, button('Fix match', function () { openFix(item, status); }));
                         if (item.IsFixed) {
                             var undo = button('Undo fix', function () {
@@ -285,6 +287,10 @@
                     get('library-message').textContent = !library.Titles.length && !unknown ? 'Nothing yet. Titles are listed after the next sync.'
                         : !found.length ? 'No title matches the filter.'
                         : found.length > maxRows ? 'Showing ' + maxRows + ' of ' + found.length + '. Filter to find the rest.' : '';
+                }
+
+                function placesOf(item) {
+                    return (item.IsShared ? [item.Folder] : []).concat(item.Owners.map(function (o) { return o + '\'s own library'; })).join(' and ');
                 }
 
                 function nameOf(t) { return t.Name + (t.Year ? ' (' + t.Year + ')' : ''); }

@@ -51,6 +51,7 @@
                         <h3>Libraries in Jellyfin</h3>
                         <p class="jf-libraries-text" role="status"></p>
                         <div class="jf-libraries"></div>
+                        <div class="jf-own"></div>
                         <p class="jf-dim">To use a library you already have, add the folder to it under <a is="emby-linkbutton" class="button-link" href="#/dashboard/libraries">Libraries</a> instead. Anime can have its own libraries, see the <a is="emby-linkbutton" class="button-link" href="#/configurationpage?name=Jellyferry">settings</a>.</p>
                     </div>
                 </div>
@@ -103,6 +104,7 @@
                 var timer = null;
                 var sent = {};
                 var shownFolders = '';
+                var shownOwn = '';
                 var isStarting = false;
 
                 // Names come from other places, so they are only ever set as text.
@@ -294,6 +296,105 @@
                     });
                 }
 
+                // The libraries of single users. Jellyfin shows a new library to everybody who may see all of them.
+                function showOwn() {
+                    var folders = status.Folders.filter(function (f) { return f.Owner; });
+                    var box = get('own');
+                    if (!folders.length) { box.replaceChildren(); shownOwn = ''; return; }
+                    Promise.all([ApiClient.getJSON(ApiClient.getUrl('Users')), ApiClient.getJSON(ApiClient.getUrl('Library/VirtualFolders'))]).then(function (found) {
+                        var users = found[0];
+                        var libraries = found[1];
+                        var key = JSON.stringify([folders, users.map(function (u) { return [u.Id, u.Name, u.Policy.IsAdministrator, u.Policy.EnableAllFolders, u.Policy.EnabledFolders]; }), libraries.map(function (l) { return [l.ItemId, l.Name, l.Locations]; })]);
+                        if (key === shownOwn) { return; }
+                        shownOwn = key;
+                        var ids = folders.map(function (f) { return plain(f.Owner); }).filter(function (id, i, all) { return all.indexOf(id) === i; });
+                        box.replaceChildren.apply(box, ids.map(function (id) { return describeOwn(id, folders, users, libraries); }));
+                    }).catch(function () { /* The next look tries again. */ });
+                }
+
+                function plain(id) { return String(id).replace(/-/g, '').toLowerCase(); }
+
+                function holds(library, folder) { return (library.Locations || []).indexOf(folder.Path) >= 0; }
+
+                function canSee(user, library) {
+                    return user.Policy.EnableAllFolders || (user.Policy.EnabledFolders || []).map(plain).indexOf(plain(library.ItemId)) >= 0;
+                }
+
+                function describeOwn(id, folders, users, libraries) {
+                    var own = folders.filter(function (f) { return plain(f.Owner) === id; });
+                    var user = users.filter(function (u) { return plain(u.Id) === id; })[0];
+                    var name = user ? user.Name : 'a removed user';
+                    var missing = own.filter(function (f) { return !f.IsInLibrary; });
+                    var theirs = libraries.filter(function (l) { return own.some(function (f) { return holds(l, f); }); });
+                    var others = users.filter(function (u) { return !u.Policy.IsAdministrator && plain(u.Id) !== id && theirs.some(function (l) { return canSee(u, l); }); });
+                    var isBlind = user && theirs.some(function (l) { return !canSee(user, l); });
+                    var row = element('div', 'jf-row');
+                    var bar = element('div', 'jf-bar');
+                    var note = element('div', 'jf-dim');
+                    note.setAttribute('role', 'status');
+                    row.append(element('strong', '', 'Own library of ' + name));
+                    function run(b, work) {
+                        b.disabled = true;
+                        note.textContent = 'Saving…';
+                        work().then(function () { shownOwn = ''; return load(); }).catch(function (error) { b.disabled = false; note.textContent = error.message; });
+                    }
+
+                    if (missing.length) {
+                        row.append(element('p', '', 'What ' + name + ' adds does not show up yet: ' + (missing.length === 2 ? 'the movies and the shows have' : 'the ' + (missing[0].IsShow ? 'shows' : 'movies') + ' have') + ' no library.'));
+                        bar.append(button(missing.length === 2 ? 'Create both' : 'Create it', 'Create the missing libraries of ' + name, function (b) { run(b, function () { return createOwn(missing, libraries, user); }); }));
+                    } else if (others.length || isBlind) {
+                        if (isBlind) { row.append(element('p', 'jf-bad', name + ' may not see it yet.')); }
+                        if (others.length) { row.append(element('p', '', 'Also visible to ' + others.map(function (u) { return u.Name; }).join(', ') + '. Administrators always see it.')); }
+                        bar.append(button(others.length ? 'Show it only to ' + name : 'Show it to ' + name, others.length ? 'Show it only to ' + name : 'Show it to ' + name, function (b) {
+                            if (others.some(function (u) { return u.Policy.EnableAllFolders; }) && !b.isAsked) {
+                                b.isAsked = true;
+                                b.firstChild.textContent = 'Yes, change it';
+                                note.textContent = 'This turns off "Enable access to all libraries" for ' + others.filter(function (u) { return u.Policy.EnableAllFolders; }).map(function (u) { return u.Name; }).join(', ')
+                                    + '. They keep every other library they see now, but you have to allow new ones for them under Users.';
+                                return;
+                            }
+                            run(b, function () { return setAccess(others, user, theirs, libraries); });
+                        }));
+                    } else {
+                        row.append(element('p', 'jf-dim', 'Only ' + name + ' and administrators see it.'));
+                    }
+
+                    row.append(bar, note);
+                    return row;
+                }
+
+                function createOwn(missing, libraries, user) {
+                    var names = libraries.map(function (l) { return l.Name.toLowerCase(); });
+                    return missing.reduce(function (before, folder) {
+                        // The name of the folder tells whose it is.
+                        var name = names.indexOf(folder.Name.toLowerCase()) < 0 ? folder.Name : folder.Name + ' - debrid';
+                        return before.then(function () {
+                            return call('Library/VirtualFolders', 'POST', { name: name, collectionType: folder.IsShow ? 'tvshows' : 'movies', paths: folder.Path, refreshLibrary: true }, { LibraryOptions: {} });
+                        });
+                    }, Promise.resolve()).then(function () {
+                        return ApiClient.getJSON(ApiClient.getUrl('Library/VirtualFolders'));
+                    }).then(function (found) {
+                        var theirs = found.filter(function (l) { return missing.some(function (f) { return holds(l, f); }); });
+                        return setAccess([], user, theirs, found);
+                    });
+                }
+
+                // Takes the libraries from some users and gives them to one.
+                function setAccess(others, user, theirs, libraries) {
+                    var ids = theirs.map(function (l) { return plain(l.ItemId); });
+                    var changes = others.map(function (u) {
+                        var seen = libraries.filter(function (l) { return canSee(u, l); }).map(function (l) { return l.ItemId; });
+                        return [u, seen.filter(function (id) { return ids.indexOf(plain(id)) < 0; })];
+                    });
+                    if (user && theirs.some(function (l) { return !canSee(user, l); })) { changes.push([user, (user.Policy.EnabledFolders || []).concat(theirs.map(function (l) { return l.ItemId; }))]); }
+                    return changes.reduce(function (before, change) {
+                        return before.then(function () {
+                            var policy = Object.assign({}, change[0].Policy, { EnableAllFolders: false, EnabledFolders: change[1] });
+                            return call('Users/' + change[0].Id + '/Policy', 'POST', null, policy);
+                        });
+                    }, Promise.resolve());
+                }
+
                 function startSync() {
                     isStarting = true;
                     showSync();
@@ -384,7 +485,7 @@
                     var sync = status.Sync;
                     var text = ['Jellyferry ' + status.Version + ', Jellyfin ' + status.ServerVersion,
                         'Accounts: ' + (status.Accounts.map(function (key) { return nameOf(key) + ' (' + (checks && checks[key] ? isGood(checks[key]) ? 'works' : checks[key].Problem || 'not premium' : 'not tested') + ')'; }).join(', ') || 'none'),
-                        'Folders in libraries: ' + (status.Folders.filter(function (f) { return f.IsInLibrary; }).map(function (f) { return f.Name; }).join(', ') || 'none'),
+                        'Folders in libraries: ' + (status.Folders.filter(function (f) { return f.IsInLibrary; }).map(function (f) { return f.Owner ? (f.IsShow ? 'Shows' : 'Movies') + ' of a user' : f.Name; }).join(', ') || 'none'),
                         'Last sync: ' + (sync.LastEnd || 'never') + (sync.IsFailed ? ', failed: ' + (sync.Problem || 'no reason given') : '') + ', files: ' + (typeof sync.Files === 'number' ? sync.Files : 'unknown'),
                         'Sources: ' + status.Sources, 'Connections: ' + status.Connections + ' of ' + status.MaxConnections, ''
                     ].concat(log.map(function (l) { return l.Time + ' ' + levelOf(l) + ' ' + l.Message; })).join('\n');
@@ -409,6 +510,7 @@
                 function showAll() {
                     showAccount();
                     showLibraries();
+                    showOwn();
                     showSync();
                     showSources();
                     showSummary();
@@ -441,6 +543,7 @@
                 page.addEventListener('pageshow', function () {
                     sent = {};
                     shownFolders = '';
+                    shownOwn = '';
                     shownAccounts = '';
                     poll().then(function () { if (status && hasAccount()) { testAccounts(); } });
                 });

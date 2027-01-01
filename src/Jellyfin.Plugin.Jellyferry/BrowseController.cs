@@ -119,7 +119,7 @@ public class BrowseController : ControllerBase
         => TakeFirst(await AddAsync(async () =>
         {
             CheckHidden(_search.Get(releaseId).Query.Title);
-            return [await _adder.AddAsync(releaseId, GetChoice(library), false, BrowseAccess.GetId(User), CancellationToken.None).ConfigureAwait(false)];
+            return [await _adder.AddAsync(releaseId, GetChoice(library), false, _access.GetRequester(User), CancellationToken.None).ConfigureAwait(false)];
         }).ConfigureAwait(false));
 
     /// <summary>
@@ -151,7 +151,7 @@ public class BrowseController : ControllerBase
             var title = await _catalog.GetTitleAsync(shows, id, cancellationToken).ConfigureAwait(false);
             CheckHidden(title);
             var query = new ReleaseQuery(title, shows ? season : null, shows ? episode : null);
-            return await _adder.AddBestAsync(query, _resolutions.GetAll(), GetChoice(library), [], false, BrowseAccess.GetId(User), CancellationToken.None).ConfigureAwait(false);
+            return await _adder.AddBestAsync(query, _resolutions.GetAll(), GetChoice(library), [], false, _access.GetRequester(User), CancellationToken.None).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -171,7 +171,7 @@ public class BrowseController : ControllerBase
         return TakeFirst(await AddAsync(async () =>
         {
             CheckHidden(new CatalogTitle(string.Empty, earlier.Pick.IsShow, earlier.Pick.Title, earlier.Pick.Year, null, null, []));
-            return [await _adder.AddAnotherAsync(torrentId, BrowseAccess.GetId(User), CancellationToken.None).ConfigureAwait(false)];
+            return [await _adder.AddAnotherAsync(torrentId, _access.GetRequester(User), CancellationToken.None).ConfigureAwait(false)];
         }).ConfigureAwait(false));
     }
 
@@ -180,7 +180,7 @@ public class BrowseController : ControllerBase
     /// </summary>
     /// <returns>The additions, newest first.</returns>
     [HttpGet("Added")]
-    public ActionResult<IReadOnlyList<AddedRelease>> GetAdded() => _adder.List().Where(IsVisible).Take(ShownAdditions).Select(HideTried).ToList();
+    public ActionResult<IReadOnlyList<AddedRelease>> GetAdded() => _adder.List().Where(IsVisible).Take(ShownAdditions).Select(HideOthers).ToList();
 
     /// <summary>
     /// Leaves out the hashes of the releases that were tried.
@@ -200,7 +200,12 @@ public class BrowseController : ControllerBase
     private static ActionResult<AddedRelease> TakeFirst(ActionResult<IReadOnlyList<AddedRelease>> added)
         => added.Value is { } value ? value[0] : added.Result!;
 
-    private bool IsVisible(AddedRelease added) => BrowseAccess.IsAdministrator(User) || (added.AddedBy is { } user && user == BrowseAccess.GetId(User));
+    private bool IsVisible(AddedRelease added)
+        => BrowseAccess.IsAdministrator(User) || (BrowseAccess.GetId(User) is { } user && (added.AddedBy == user || added.Libraries?.Contains(user) == true));
+
+    // Who else has it is nobody's business but the administrator's.
+    private AddedRelease HideOthers(AddedRelease added)
+        => BrowseAccess.IsAdministrator(User) ? HideTried(added) : HideTried(added) with { AddedBy = added.AddedBy == BrowseAccess.GetId(User) ? added.AddedBy : null, Libraries = null };
 
     // The library of a title is the same for everyone.
     private LibraryChoice? GetChoice(LibraryChoice? library) => BrowseAccess.IsAdministrator(User) ? library : null;
@@ -228,7 +233,7 @@ public class BrowseController : ControllerBase
             var added = await add().ConfigureAwait(false);
             isNew = added.Any(a => a.Added >= start);
             // An addition can turn out to be there already, from somebody else.
-            return added.Select(a => IsVisible(a) ? HideTried(a) : HideTried(a) with { AddedBy = null }).ToList();
+            return added.Select(HideOthers).ToList();
         }
         catch (Exception ex) when (ex is BrowseException or DebridException)
         {

@@ -71,10 +71,30 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             Path.Combine(GetPlugin().DataFolderPath, "signing.key"))));
         serviceCollection.AddSingleton<RelayUrls>();
         serviceCollection.AddSingleton<SyncHistory>();
+        serviceCollection.AddSingleton<RelaySessions>();
+        serviceCollection.AddSingleton(services => new StreamLimits(
+            () => GetPlugin().Configuration,
+            () => services.GetRequiredService<RelaySessions>().List().Select(s => (s.Session.UserId, s.Session.DeviceId))));
+        serviceCollection.AddSingleton(services => new SubtitleFolder(services.GetRequiredService<LibraryFolders>().Root, Path.Combine(GetPlugin().DataFolderPath, "subtitles.json")));
+        serviceCollection.AddSingleton(services => new Subtitles(
+            new SubtitleFetcher(
+                services.GetRequiredService<DebridAccounts>(),
+                CreateClient(TimeSpan.FromSeconds(30)),
+                services.GetRequiredService<SubtitleFolder>(),
+                Path.Combine(GetPlugin().DataFolderPath, "torrents.json"),
+                TimeProvider.System,
+                GetLogger<SubtitleFetcher>(services)),
+            services.GetRequiredService<LibraryFolders>(),
+            () => GetPlugin().Configuration));
         serviceCollection.AddSingleton(_ => new LogBuffer(ReadSecrets, TimeProvider.System));
         AddBrowser(serviceCollection);
         serviceCollection.Configure<MvcOptions>(options => options.Filters.Add<HideRelaySourceFilter>());
-        Wrap<IMediaSourceManager>(serviceCollection, (_, inner) => LocalSourceProxy.Wrap(inner));
+        Wrap<IMediaSourceManager>(serviceCollection, (services, inner) =>
+        {
+            // Read late, because the library manager may itself need the media sources.
+            var subtitles = new Lazy<Subtitles>(services.GetRequiredService<Subtitles>);
+            return LocalSourceProxy.Wrap(inner, (item, user) => subtitles.Value.FetchAsync(item, user));
+        });
         Wrap<IImageProcessor>(serviceCollection, (services, inner) =>
         {
             // Read late, because the library manager may itself need the image processor.
@@ -115,7 +135,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => services.GetRequiredService<ITaskManager>().QueueScheduledTask<SyncTask>(),
             TimeSpan.FromSeconds(3),
             GetLogger<ReleaseAdder>(services),
-            () => GetPlugin().Configuration.PreferredLanguage));
+            () => GetPlugin().Configuration.PreferredLanguage,
+            () => GetPlugin().Configuration.SelectSubtitles));
         serviceCollection.AddHostedService<AdderService>();
     }
 

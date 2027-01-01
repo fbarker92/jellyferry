@@ -75,6 +75,16 @@ public sealed class BrowseTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SubtitleFilesAreChosenTooIfWanted()
+    {
+        _adder.Dispose();
+        _adder = CreateAdder(selectSubtitles: () => true);
+        var added = await AddAsync(await FindAsync(_movie), "1080p");
+        await WaitAsync(added.TorrentId, TorrentState.Ready);
+        Assert.Equal("2,4", _fake.Selections[added.TorrentId]);
+    }
+
+    [Fact]
     public async Task ShowSearchKeepsOnlyFittingReleases()
     {
         Assert.Equal(["Fake.Show.S01.1080p.WEB", "Fake.Show.S01E02.720p.WEB"], (await FindAsync(_show, 1, 2)).Releases.Select(r => r.Name));
@@ -351,7 +361,7 @@ public sealed class BrowseTests : IAsyncLifetime
         Assert.All(PickedTitle.Apply(new("Two", 1991, false, null, null), "Pack", [(file, parsed), (file, parsed)]), f => Assert.Equal(parsed, f.Match));
     }
 
-    private ReleaseAdder CreateAdder(IDebridAdder? debrid = null) => new(
+    private ReleaseAdder CreateAdder(IDebridAdder? debrid = null, Func<bool>? selectSubtitles = null) => new(
         debrid ?? _provider,
         _search,
         new TorrentFetcher(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })),
@@ -360,7 +370,8 @@ public sealed class BrowseTests : IAsyncLifetime
         () => Interlocked.Increment(ref _readyCalls),
         TimeSpan.FromMilliseconds(20),
         NullLogger.Instance,
-        () => _language);
+        () => _language,
+        selectSubtitles);
 
     private Task<SearchResult> FindAsync(CatalogTitle title, int? season = null, int? episode = null) => _search.FindAsync(new ReleaseQuery(title, season, episode), default);
 

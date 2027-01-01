@@ -140,7 +140,7 @@ public static partial class ReleaseMatcher
         return dot > 0 && _videoExtensions.Contains(name[dot..]) ? name[..dot] : name;
     }
 
-    private static bool IsMainVideo(DebridFile file)
+    internal static bool IsMainVideo(DebridFile file)
     {
         var parts = SplitPath(file.Path);
         return parts.Length > 0

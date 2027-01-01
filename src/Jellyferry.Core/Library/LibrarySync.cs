@@ -34,6 +34,8 @@ public sealed class LibrarySync
     private readonly bool _onlyPicked;
     private readonly TimeSpan _removalDelay;
     private readonly TimeProvider _time;
+    private readonly IReadOnlyDictionary<string, TorrentLibraries> _libraries;
+    private readonly IReadOnlyList<LibraryOwner> _owners;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -52,6 +54,8 @@ public sealed class LibrarySync
     /// <param name="onlyPicked">Whether to leave out titles that nobody chose. This needs the sorter.</param>
     /// <param name="removalDelay">How long a torrent must be missing. Syncs can follow each other within seconds.</param>
     /// <param name="time">The clock.</param>
+    /// <param name="libraries">Whose libraries the torrents were added for, by torrent ID.</param>
+    /// <param name="owners">The users who have libraries of their own.</param>
     public LibrarySync(
         IReadOnlyList<IDebridProvider> providers,
         LibraryFolder folder,
@@ -65,7 +69,9 @@ public sealed class LibrarySync
         TitleFixer? fixer = null,
         bool onlyPicked = false,
         TimeSpan removalDelay = default,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        IReadOnlyDictionary<string, TorrentLibraries>? libraries = null,
+        IReadOnlyList<LibraryOwner>? owners = null)
     {
         _providers = providers;
         _folder = folder;
@@ -80,6 +86,8 @@ public sealed class LibrarySync
         _onlyPicked = onlyPicked;
         _removalDelay = removalDelay;
         _time = time ?? TimeProvider.System;
+        _libraries = libraries ?? new Dictionary<string, TorrentLibraries>();
+        _owners = owners ?? [];
     }
 
     /// <summary>
@@ -91,7 +99,7 @@ public sealed class LibrarySync
     public async Task<SyncResult> RunAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
-        _folder.CreateTopFolders();
+        _folder.CreateTopFolders(_owners);
         var onDisk = _folder.Read();
         var records = LoadState();
 
@@ -108,25 +116,49 @@ public sealed class LibrarySync
         UpdateRecords(records, listed, problems);
         await ReadNewTorrentsAsync(records, problems, progress, cancellationToken).ConfigureAwait(false);
         SaveState(records);
-        var (files, pickedFiles) = MergeAccounts(MatchFiles(records), records);
+        var matched = MatchFiles(records);
+        var audience = new Audience(matched, _libraries, _picks, _owners);
+        var (files, pickedFiles) = MergeAccounts(matched, records);
         var works = _fixer?.Arrange(files, onDisk.Keys) ?? LibraryPlan.Group(files.Where(f => f.Match is not null).Select(f => (f.File, f.Match!)), onDisk.Keys);
-        var picked = works.Where(w => w.Files.Any(f => pickedFiles.Contains(f.File.Id))).Select(w => w.Title).ToHashSet();
+        var picked = works.Where(w => w.Files.Any(f => pickedFiles.Contains(f.File.Id) && audience.IsPickedForAll(f.File))).Select(w => w.Title).ToHashSet();
         if (_sorter is not null)
         {
-            await _sorter.PrepareAsync(works.Where(w => _sorter.IsShown(w.Title, picked.Contains(w.Title), _onlyPicked)).ToList(), _activeFolders, cancellationToken).ConfigureAwait(false);
+            await _sorter.PrepareAsync(works.Where(w => w.Files.Any(f => audience.IsForAll(f.File)) && _sorter.IsShown(w.Title, picked.Contains(w.Title), _onlyPicked)).ToList(), _activeFolders, cancellationToken).ConfigureAwait(false);
         }
 
         // Read once, so a choice that is made meanwhile cannot split a title.
         var folders = works.ToDictionary(w => w.Title, w => _sorter?.ChooseFolder(w.Title, _activeFolders) ?? TitleSorter.GetFolder(w.Title.IsShow, false));
-        var hidden = folders.Keys.Where(t => _sorter?.IsShown(t, picked.Contains(t), _onlyPicked) == false).ToHashSet();
+        var placed = new List<(LibraryWork Work, string Folder)>();
+        var owners = new Dictionary<LibraryTitle, IReadOnlyList<string>>();
+        foreach (var work in works)
+        {
+            var shared = work.Files.Where(f => audience.IsForAll(f.File)).ToList();
+            if (shared.Count > 0 && _sorter?.IsShown(work.Title, picked.Contains(work.Title), _onlyPicked) != false)
+            {
+                placed.Add((work with { Files = shared }, folders[work.Title]));
+            }
+
+            // Somebody asked for what is in their own library, so only hiding the title takes it out.
+            var own = _sorter?.IsShown(work.Title, true, _onlyPicked) == false ? [] : _owners
+                .Select(o => (Owner: o, Files: work.Files.Where(f => audience.IsFor(o, f.File)).ToList()))
+                .Where(o => o.Files.Count > 0)
+                .ToList();
+            placed.AddRange(own.Select(o => (work with { Files = o.Files }, LibraryPlan.GetOwnFolder(TitleSorter.GetFolder(work.Title.IsShow, false), o.Owner))));
+            if (own.Count > 0)
+            {
+                owners[work.Title] = own.Select(o => o.Owner.Name).ToList();
+            }
+        }
+
+        var inShared = placed.Where(p => folders[p.Work.Title] == p.Folder).Select(p => p.Work.Title).ToHashSet();
+        var hidden = folders.Keys.Except(placed.Select(p => p.Work.Title)).ToHashSet();
         var recognised = works.SelectMany(w => w.Files).Select(f => f.File.Id).ToHashSet(StringComparer.Ordinal);
         var result = Apply(
             records,
             onDisk,
-            works.Where(w => !hidden.Contains(w.Title)).ToList(),
-            folders,
+            placed,
             files.Where(f => !recognised.Contains(f.File.Id)).Select(f => f.File.Path).ToList()) with { Hidden = hidden.Count, Problems = problems.Values.ToList() };
-        _sorter?.SetLibrary(folders, hidden, picked);
+        _sorter?.SetLibrary(folders, hidden, picked, owners, inShared);
         return result;
     }
 
@@ -273,8 +305,7 @@ public sealed class LibrarySync
     private SyncResult Apply(
         Dictionary<string, TorrentRecord> records,
         IReadOnlyDictionary<string, (string FileId, string Content)> onDisk,
-        IReadOnlyList<LibraryWork> works,
-        Dictionary<LibraryTitle, string> folders,
+        IReadOnlyList<(LibraryWork Work, string Folder)> works,
         List<string> unmatched)
     {
         // Keep the files of torrents that exist but could not be read.
@@ -282,7 +313,7 @@ public sealed class LibrarySync
             .Where(p => FileId.TryParse(p.Value.FileId, out var id, out _) && records.TryGetValue(id, out var record) && record.Files is null)
             .Select(p => p.Key)
             .ToHashSet(StringComparer.Ordinal);
-        var plan = LibraryPlan.Create(works, title => folders[title], onDisk.ToDictionary(p => p.Key, p => p.Value.FileId, StringComparer.Ordinal), kept);
+        var plan = LibraryPlan.Create(works, onDisk.ToDictionary(p => p.Key, p => p.Value.FileId, StringComparer.Ordinal), kept);
 
         var changed = new SortedSet<string>(StringComparer.Ordinal);
         var removed = 0;

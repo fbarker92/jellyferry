@@ -51,7 +51,7 @@ public class HideRelaySourceFilterTests
             _ => new List<BaseItemDto> { item }
         };
         var action = new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor());
-        new HideRelaySourceFilter(new Resolutions(() => new PluginConfiguration()), null!).OnResultExecuting(new ResultExecutingContext(action, [], new ObjectResult(value), new object()));
+        new HideRelaySourceFilter(new Resolutions(() => new PluginConfiguration()), null!, new StreamLimits(() => new PluginConfiguration(), () => [])).OnResultExecuting(new ResultExecutingContext(action, [], new ObjectResult(value), new object()));
         return source;
     }
 }

@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Jellyferry.Core;
+using Jellyferry.Core.Library;
 using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.Jellyferry.Configuration;
@@ -61,6 +63,22 @@ public class PluginConfiguration : BasePluginConfiguration
     public AccessRule[] AccessRules { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets how many videos single users may stream at once.
+    /// </summary>
+    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Jellyfin saves the settings as XML.")]
+    public StreamRule[] StreamRules { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the subtitle files of a release are put next to its video.
+    /// </summary>
+    public bool FetchSubtitles { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether new releases at Real-Debrid include their subtitle files.
+    /// </summary>
+    public bool SelectSubtitles { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether Jellyfin's web client gets a "Change source" menu entry.
     /// </summary>
     public bool ShowChangeSource { get; set; } = true;
@@ -81,6 +99,28 @@ public class PluginConfiguration : BasePluginConfiguration
             .Select(a => (a.Service!, a.ApiKey.Trim()))
             .DistinctBy(a => a.Item1)
             .ToList();
+
+    /// <summary>
+    /// Lists the users who have libraries of their own.
+    /// </summary>
+    /// <returns>The users, each with another name for their folders.</returns>
+    public IReadOnlyList<LibraryOwner> ListOwners()
+    {
+        var owners = new List<LibraryOwner>();
+        foreach (var rule in AccessRules.Where(r => r.HasLibrary))
+        {
+            if (!Guid.TryParse(rule.UserId, out var id) || id == Guid.Empty || owners.Exists(o => o.UserId == id))
+            {
+                continue;
+            }
+
+            // Two users can have had the same name at different times.
+            var name = LibraryPlan.ToFileName(string.IsNullOrWhiteSpace(rule.LibraryName) ? id.ToString("N") : rule.LibraryName);
+            owners.Add(new LibraryOwner(id, owners.Exists(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)) ? name + " " + id.ToString("N")[..8] : name));
+        }
+
+        return owners;
+    }
 
     /// <summary>
     /// Turns the key from an older version into an account.

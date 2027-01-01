@@ -36,6 +36,7 @@ public class SyncTask : IScheduledTask
     private readonly ILibraryManager _libraryManager;
     private readonly ILibraryMonitor _libraryMonitor;
     private readonly SyncHistory _history;
+    private readonly SubtitleFolder _subtitles;
     private readonly ILogger<SyncTask> _logger;
 
     /// <summary>
@@ -50,6 +51,7 @@ public class SyncTask : IScheduledTask
     /// <param name="libraryManager">Jellyfin's library manager.</param>
     /// <param name="libraryMonitor">Jellyfin's file change monitor.</param>
     /// <param name="history">Remembers the result.</param>
+    /// <param name="subtitles">Knows the subtitle files next to the videos.</param>
     /// <param name="log">Keeps the messages for the status page.</param>
     /// <param name="logger">The logger.</param>
     public SyncTask(
@@ -62,6 +64,7 @@ public class SyncTask : IScheduledTask
         ILibraryManager libraryManager,
         ILibraryMonitor libraryMonitor,
         SyncHistory history,
+        SubtitleFolder subtitles,
         LogBuffer log,
         ILogger<SyncTask> logger)
     {
@@ -74,6 +77,7 @@ public class SyncTask : IScheduledTask
         _libraryManager = libraryManager;
         _libraryMonitor = libraryMonitor;
         _history = history;
+        _subtitles = subtitles;
         _logger = log.Wrap(logger);
     }
 
@@ -102,7 +106,7 @@ public class SyncTask : IScheduledTask
 
         var sync = new LibrarySync(
             active,
-            new LibraryFolder(_folders.Root),
+            new LibraryFolder(_folders.Root, _subtitles),
             Path.Combine(plugin.DataFolderPath, "torrents.json"),
             _urls.Create,
             _requestInterval,
@@ -112,7 +116,9 @@ public class SyncTask : IScheduledTask
             _folders.GetActive(),
             _fixer,
             plugin.Configuration.OnlyPicked,
-            _removalDelay);
+            _removalDelay,
+            libraries: _adder.GetLibraries(),
+            owners: _folders.Owners);
         var result = await sync.RunAsync(progress, cancellationToken).ConfigureAwait(false);
         _history.Last = result;
 

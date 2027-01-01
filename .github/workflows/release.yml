@@ -1,0 +1,66 @@
+# Publishes the version of a tag like v1.2.3: tests, package, install on clean servers, release, manifest.
+# Before the tag, raise the version in Directory.Build.props and describe it in CHANGELOG.md.
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that everything names this version
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag is not on main."; exit 1; }
+          dev/release.py check "${GITHUB_REF_NAME#v}"
+      - run: dev/dotnet.sh test
+      - run: dev/dotnet.sh publish src/Jellyfin.Plugin.Jellyferry -c Release -o dev/run/release
+      - run: dev/release.py pack "${GITHUB_REF_NAME#v}" dev/run/release package
+      - name: Install and update on clean Jellyfin servers
+        run: dev/install-test.py "${GITHUB_REF_NAME#v}" package/*.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: package/*.zip
+          if-no-files-found: error
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job may write, and it runs nothing that was downloaded.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: package
+      - name: Publish the release
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          dev/release.py notes "$version" > notes.md
+          # It can be there already when this job runs a second time.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "$version" --notes-file notes.md package/*.zip
+      - name: Offer it in the plugin repository
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release download "$GITHUB_REF_NAME" --dir published
+          cmp package/*.zip published/*.zip
+          dev/release.py manifest "$version" package/*.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Offer $version in the plugin repository" manifest.json
+          git push origin HEAD:main

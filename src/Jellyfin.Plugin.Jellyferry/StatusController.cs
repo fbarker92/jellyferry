@@ -37,8 +37,7 @@ public class StatusController : ControllerBase
     private readonly SyncHistory _history;
     private readonly LogBuffer _log;
     private readonly ITaskManager _taskManager;
-    private readonly ISessionManager _sessions;
-    private readonly ILibraryManager _libraryManager;
+    private readonly RelaySessions _sessions;
     private readonly IServerApplicationHost _host;
 
     /// <summary>
@@ -52,8 +51,7 @@ public class StatusController : ControllerBase
     /// <param name="history">Knows the last sync.</param>
     /// <param name="log">Jellyferry's messages.</param>
     /// <param name="taskManager">Jellyfin's task manager.</param>
-    /// <param name="sessions">Knows who plays what.</param>
-    /// <param name="libraryManager">Jellyfin's library manager.</param>
+    /// <param name="sessions">Knows what is playing.</param>
     /// <param name="host">The server.</param>
     public StatusController(
         DebridAccounts accounts,
@@ -64,8 +62,7 @@ public class StatusController : ControllerBase
         SyncHistory history,
         LogBuffer log,
         ITaskManager taskManager,
-        ISessionManager sessions,
-        ILibraryManager libraryManager,
+        RelaySessions sessions,
         IServerApplicationHost host)
     {
         _accounts = accounts;
@@ -77,7 +74,6 @@ public class StatusController : ControllerBase
         _log = log;
         _taskManager = taskManager;
         _sessions = sessions;
-        _libraryManager = libraryManager;
         _host = host;
     }
 
@@ -174,10 +170,7 @@ public class StatusController : ControllerBase
 
     private List<StreamInfo> GetStreams()
     {
-        var watched = _sessions.Sessions.Where(s => s.NowPlayingItem is not null)
-            .Select(s => (Session: s, FileId: FindFile(s)))
-            .Where(s => s.FileId is not null)
-            .ToLookup(s => s.FileId!, s => s.Session, StringComparer.Ordinal);
+        var watched = _sessions.List().ToLookup(s => s.FileId, s => s.Session, StringComparer.Ordinal);
         var activity = _relay.ListActivity().ToDictionary(a => a.FileId, StringComparer.Ordinal);
         return watched.Select(w => w.Key).Concat(activity.Values.Where(a => a.Connections > 0).Select(a => a.FileId)).Distinct(StringComparer.Ordinal)
             .Select(id =>
@@ -200,10 +193,4 @@ public class StatusController : ControllerBase
         string.Join(", ", new[] { session.DeviceName, session.Client }.Where(n => !string.IsNullOrEmpty(n)).Distinct()),
         session.PlayState?.IsPaused == true,
         session.PlayState?.PlayMethod == PlayMethod.Transcode);
-
-    // The version that plays has its own item. Its ID is that of the media source.
-    private string? FindFile(SessionInfo session)
-        => (Guid.TryParse(session.PlayState?.MediaSourceId, out var id) ? FindFile(id) : null) ?? FindFile(session.NowPlayingItem.Id);
-
-    private string? FindFile(Guid itemId) => _libraryManager.GetItemById(itemId) is Video { IsShortcut: true } video ? RelayController.GetFileId(video.ShortcutPath) : null;
 }

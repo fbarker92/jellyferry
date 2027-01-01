@@ -100,7 +100,8 @@ public sealed partial class TitleSorter
     public LibraryTitle? FindByPath(string path)
     {
         var folder = LibraryPlan.GetTitleFolder(path);
-        return List().FirstOrDefault(t => t.Folder + "/" + LibraryPlan.ToFolderName(t.Title.Name, t.Title.Year) == folder)?.Title;
+        var (isShow, name) = (LibraryPlan.IsShowPath(folder), folder.Split('/')[^1]);
+        return List().FirstOrDefault(t => t.Title.IsShow == isShow && LibraryPlan.ToFolderName(t.Title.Name, t.Title.Year) == name)?.Title;
     }
 
     /// <summary>
@@ -210,8 +211,15 @@ public sealed partial class TitleSorter
     /// </summary>
     /// <param name="folders">The folder of each title.</param>
     /// <param name="hidden">The titles that are left out of the library.</param>
-    /// <param name="picked">The titles that somebody added in the browser.</param>
-    public void SetLibrary(IReadOnlyDictionary<LibraryTitle, string> folders, IReadOnlySet<LibraryTitle> hidden, IReadOnlySet<LibraryTitle> picked)
+    /// <param name="picked">The titles that somebody added in the browser for everyone.</param>
+    /// <param name="owners">The users whose own libraries a title is in, by the name of their folders.</param>
+    /// <param name="shared">The titles that are in the libraries for everyone, or null for all that are not hidden.</param>
+    public void SetLibrary(
+        IReadOnlyDictionary<LibraryTitle, string> folders,
+        IReadOnlySet<LibraryTitle> hidden,
+        IReadOnlySet<LibraryTitle> picked,
+        IReadOnlyDictionary<LibraryTitle, IReadOnlyList<string>>? owners = null,
+        IReadOnlySet<LibraryTitle>? shared = null)
     {
         ArgumentNullException.ThrowIfNull(folders);
         ArgumentNullException.ThrowIfNull(hidden);
@@ -223,7 +231,7 @@ public sealed partial class TitleSorter
                 var known = Find(f.Key) ?? new SortedTitle(f.Key, LibraryChoice.Automatic, null, null, null);
 
                 // Remembered here too, so a picked title stays even if the list of additions is lost.
-                return known with { Title = f.Key, Folder = f.Value, IsWanted = known.IsWanted ?? (picked.Contains(f.Key) ? true : null), IsShown = !hidden.Contains(f.Key) };
+                return known with { Title = f.Key, Folder = f.Value, IsWanted = known.IsWanted ?? (picked.Contains(f.Key) ? true : null), IsShown = !hidden.Contains(f.Key), Owners = owners?.GetValueOrDefault(f.Key), IsShared = shared?.Contains(f.Key) ?? true };
             }).ToList();
             var updated = Load().Values.Select(t => t with { Folder = null }).ToDictionary(t => GetKey(t.Title), StringComparer.Ordinal);
             foreach (var (title, old) in found.Select(t => (t, Find(t.Title))))

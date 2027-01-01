@@ -86,6 +86,37 @@ public class LocalSourceProxyTests
         Assert.Equal(2, stub.Probes);
     }
 
+    [Fact]
+    public async Task SubtitlesAreFetchedForEveryVersion()
+    {
+        var item = new Movie { Id = Guid.NewGuid(), IsShortcut = true };
+        var other = new Movie { Id = Guid.NewGuid(), IsShortcut = true };
+        var asked = new List<Guid>();
+        var (_, stub) = StubManager.CreateFor(item, other.Id);
+        stub.Known.UnionWith(stub.Ids);
+        var manager = LocalSourceProxy.Wrap((IMediaSourceManager)(object)stub, (version, _) =>
+        {
+            lock (asked)
+            {
+                asked.Add(version.Id);
+            }
+
+            return Task.FromResult(false);
+        });
+        var before = BaseItem.LibraryManager;
+        BaseItem.LibraryManager = StubLibrary.Create(item, other);
+        try
+        {
+            await PlayAsync(manager, item);
+            Assert.Equal(new[] { item.Id, other.Id }.Order(), asked.Order());
+            Assert.Equal(0, stub.Probes);
+        }
+        finally
+        {
+            BaseItem.LibraryManager = before;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

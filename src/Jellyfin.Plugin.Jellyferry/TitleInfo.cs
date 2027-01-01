@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Jellyferry.Core.Library;
 
 namespace Jellyfin.Plugin.Jellyferry;
@@ -11,4 +12,6 @@ namespace Jellyfin.Plugin.Jellyferry;
 /// <param name="Folder">The folder it is in, or would be in if it were shown.</param>
 /// <param name="IsShown">Whether it is in the library, rather than hidden.</param>
 /// <param name="IsFixed">Whether a user corrected its match.</param>
-public sealed record TitleInfo(LibraryTitle Title, LibraryChoice Choice, bool? IsAnime, string Folder, bool IsShown, bool IsFixed);
+/// <param name="Owners">The users whose own libraries it is in, by the name of their folders.</param>
+/// <param name="IsShared">Whether it is in a library that is not anybody's own.</param>
+public sealed record TitleInfo(LibraryTitle Title, LibraryChoice Choice, bool? IsAnime, string Folder, bool IsShown, bool IsFixed, IReadOnlyList<string> Owners, bool IsShared);

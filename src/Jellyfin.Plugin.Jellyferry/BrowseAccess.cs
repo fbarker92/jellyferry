@@ -107,6 +107,17 @@ public class BrowseAccess
         return true;
     }
 
+    /// <summary>
+    /// Describes the user of a request for the additions.
+    /// </summary>
+    /// <param name="user">The user.</param>
+    /// <returns>Who adds, and whose libraries get it.</returns>
+    public Requester GetRequester(ClaimsPrincipal user)
+    {
+        var id = GetId(user);
+        return new Requester(id, !IsAdministrator(user) && _configuration().ListOwners().Any(o => o.UserId == id) ? [id!.Value] : Requester.Shared);
+    }
+
     private AccessRule? FindRule(ClaimsPrincipal user)
         => GetId(user) is { } id ? _configuration().AccessRules.FirstOrDefault(r => Guid.TryParse(r.UserId, out var other) && other == id) : null;
 

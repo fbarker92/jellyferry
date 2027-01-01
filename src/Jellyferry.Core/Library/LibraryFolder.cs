@@ -15,12 +15,18 @@ public sealed partial class LibraryFolder
     private const string Note = "Jellyferry manages this folder. Keep this file: Jellyfin does not notice when the last title leaves an empty folder.";
 
     private readonly string _root;
+    private readonly SubtitleFolder? _subtitles;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LibraryFolder"/> class.
     /// </summary>
     /// <param name="root">The managed folder.</param>
-    public LibraryFolder(string root) => _root = root;
+    /// <param name="subtitles">Knows the subtitle files, which go along with their videos.</param>
+    public LibraryFolder(string root, SubtitleFolder? subtitles = null)
+    {
+        _root = root;
+        _subtitles = subtitles;
+    }
 
     /// <summary>
     /// Reads the relay files that are there now.
@@ -54,6 +60,9 @@ public sealed partial class LibraryFolder
     public void Write(string path, string content)
     {
         var target = GetFullPath(path);
+
+        // Another release can need other subtitles. The next play fetches them.
+        _subtitles?.Delete(path);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.WriteAllText(target + ".tmp", content);
         File.Move(target + ".tmp", target, true);
@@ -67,6 +76,7 @@ public sealed partial class LibraryFolder
     {
         var target = GetFullPath(path);
         File.Delete(target);
+        _subtitles?.Delete(path);
         var folder = Path.GetDirectoryName(target)!;
 
         // Keep the top folders, because Jellyfin libraries point at them.
@@ -81,9 +91,10 @@ public sealed partial class LibraryFolder
     /// <summary>
     /// Creates the top folders, so they can be added to Jellyfin before the first sync ends.
     /// </summary>
-    public void CreateTopFolders()
+    /// <param name="owners">The users who have folders of their own.</param>
+    public void CreateTopFolders(IReadOnlyList<LibraryOwner>? owners = null)
     {
-        foreach (var folder in LibraryPlan.TopFolders)
+        foreach (var folder in LibraryPlan.ListTopFolders(owners ?? []))
         {
             Directory.CreateDirectory(Path.Combine(_root, folder));
 

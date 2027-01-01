@@ -38,6 +38,46 @@ public static class LibraryPlan
     public static IReadOnlyList<string> TopFolders { get; } = [MoviesFolder, ShowsFolder, AnimeFolder, AnimeMoviesFolder];
 
     /// <summary>
+    /// Gets the name of a user's own folder.
+    /// </summary>
+    /// <param name="folder">The folder that it stands in for.</param>
+    /// <param name="owner">The user.</param>
+    /// <returns>The name.</returns>
+    public static string GetOwnFolder(string folder, LibraryOwner owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        return $"{folder} ({owner.Name})";
+    }
+
+    /// <summary>
+    /// Lists the top folders, also those of the users who have their own. Anime is not kept apart in these.
+    /// </summary>
+    /// <param name="owners">The users.</param>
+    /// <returns>The names of the folders.</returns>
+    public static IReadOnlyList<string> ListTopFolders(IEnumerable<LibraryOwner> owners)
+        => TopFolders.Concat(owners.SelectMany(o => new[] { GetOwnFolder(MoviesFolder, o), GetOwnFolder(ShowsFolder, o) })).ToList();
+
+    /// <summary>
+    /// Makes a name safe to use for files and folders.
+    /// </summary>
+    /// <param name="title">The name.</param>
+    /// <returns>The safe name.</returns>
+    public static string ToFileName(string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        var name = string.Concat(title.Select(c => c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' || char.IsControl(c) ? ' ' : c));
+        name = string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim('.', ' ');
+
+        // File systems limit names to 255 bytes, and the episode number and quality still have to fit.
+        while (Encoding.UTF8.GetByteCount(name) > 120)
+        {
+            name = name[..^1];
+        }
+
+        return name.Length > 0 ? name.TrimEnd() : "Unknown";
+    }
+
+    /// <summary>
     /// Puts the files of each title together.
     /// </summary>
     /// <param name="files">The matched files.</param>
@@ -64,26 +104,23 @@ public static class LibraryPlan
     /// <summary>
     /// Builds the plan.
     /// </summary>
-    /// <param name="works">The titles with their files.</param>
-    /// <param name="chooseFolder">Chooses the top folder of a title.</param>
+    /// <param name="works">The titles with their files, and the top folder each goes to. A title can go to several.</param>
     /// <param name="existing">The current .strm paths and their file IDs. Names in use are kept where possible.</param>
     /// <param name="reserved">Paths that must not be used, because their torrent could not be read.</param>
     /// <returns>The file ID for each relative path.</returns>
     public static IReadOnlyDictionary<string, string> Create(
-        IReadOnlyList<LibraryWork> works,
-        Func<LibraryTitle, string> chooseFolder,
+        IReadOnlyList<(LibraryWork Work, string Folder)> works,
         IReadOnlyDictionary<string, string> existing,
         IReadOnlySet<string> reserved)
     {
         ArgumentNullException.ThrowIfNull(works);
-        ArgumentNullException.ThrowIfNull(chooseFolder);
         ArgumentNullException.ThrowIfNull(existing);
         var used = existing.Values.ToHashSet(StringComparer.Ordinal);
         var plan = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var work in works)
+        foreach (var (work, top) in works)
         {
-            var folder = chooseFolder(work.Title) + "/" + ToFolderName(work.Title.Name, work.Title.Year);
+            var folder = top + "/" + ToFolderName(work.Title.Name, work.Title.Year);
             foreach (var part in work.Files.GroupBy(f => (f.Match.Season, f.Match.Episode)))
             {
                 AddVersions(plan, folder, part.ToList(), existing, reserved, used);
@@ -103,6 +140,13 @@ public static class LibraryPlan
         ArgumentNullException.ThrowIfNull(path);
         return string.Join('/', path.Split('/').Take(2));
     }
+
+    /// <summary>
+    /// Tells whether a path is in a folder for shows.
+    /// </summary>
+    /// <param name="path">A relative path.</param>
+    /// <returns>Whether it is for shows, rather than movies.</returns>
+    internal static bool IsShowPath(string path) => path.Split('/')[0].Split(" (")[0] is ShowsFolder or AnimeFolder;
 
     /// <summary>
     /// Gets the name of a title's folder.
@@ -188,8 +232,6 @@ public static class LibraryPlan
             $"{folder}/Season {match.Season:00}/{name} S{match.Season:00}E{match.Episode:00}{last}");
     }
 
-    private static bool IsShowPath(string path) => path.Split('/')[0] is ShowsFolder or AnimeFolder;
-
     private static LibraryTitle ChooseName(IEnumerable<MediaMatch> matches, int? year, HashSet<(bool IsShow, string Folder)> existing, IReadOnlySet<LibraryTitle>? preferred)
     {
         // Prefer the spelling that is already in the library, then the most common one.
@@ -201,19 +243,5 @@ public static class LibraryPlan
             .ThenBy(g => g.Key.Name, StringComparer.Ordinal)
             .First()
             .Key;
-    }
-
-    private static string ToFileName(string title)
-    {
-        var name = string.Concat(title.Select(c => c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' || char.IsControl(c) ? ' ' : c));
-        name = string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim('.', ' ');
-
-        // File systems limit names to 255 bytes, and the episode number and quality still have to fit.
-        while (Encoding.UTF8.GetByteCount(name) > 120)
-        {
-            name = name[..^1];
-        }
-
-        return name.Length > 0 ? name.TrimEnd() : "Unknown";
     }
 }

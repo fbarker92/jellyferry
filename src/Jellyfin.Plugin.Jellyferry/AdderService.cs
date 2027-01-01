@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyferry.Core;
@@ -22,6 +24,7 @@ public class AdderService : IHostedService
     private readonly ITaskManager _taskManager;
     private readonly LibraryFolders _folders;
     private readonly ILogger _logger;
+    private IReadOnlyList<LibraryOwner> _owners = [];
     private bool _onlyPicked;
 
     /// <summary>
@@ -44,20 +47,12 @@ public class AdderService : IHostedService
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        try
-        {
-            // Before the first sync, because Jellyfin accepts only folders that exist as libraries.
-            new LibraryFolder(_folders.Root).CreateTopFolders();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogError(ex, "Could not create the library folders in {Root}. Check that Jellyfin may write there", _folders.Root);
-        }
-
+        CreateFolders();
         _adder.Resume();
         if (Plugin.Instance is { } plugin)
         {
             _onlyPicked = plugin.Configuration.OnlyPicked;
+            _owners = plugin.Configuration.ListOwners();
             plugin.ConfigurationChanged += OnConfigurationChanged;
         }
 
@@ -77,10 +72,31 @@ public class AdderService : IHostedService
 
     private void OnConfigurationChanged(object? sender, BasePluginConfiguration configuration)
     {
-        if (configuration is PluginConfiguration { OnlyPicked: var onlyPicked } && onlyPicked != _onlyPicked)
+        if (configuration is not PluginConfiguration settings)
         {
-            _onlyPicked = onlyPicked;
+            return;
+        }
+
+        var owners = settings.ListOwners();
+        if (settings.OnlyPicked != _onlyPicked || !owners.ToHashSet().SetEquals(_owners))
+        {
+            _onlyPicked = settings.OnlyPicked;
+            _owners = owners;
+            CreateFolders();
             _taskManager.QueueScheduledTask<SyncTask>();
+        }
+    }
+
+    private void CreateFolders()
+    {
+        try
+        {
+            // Before the first sync, because Jellyfin accepts only folders that exist as libraries.
+            new LibraryFolder(_folders.Root).CreateTopFolders(_folders.Owners);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Could not create the library folders in {Root}. Check that Jellyfin may write there", _folders.Root);
         }
     }
 }

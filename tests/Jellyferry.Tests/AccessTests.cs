@@ -133,6 +133,27 @@ public sealed class AccessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OwnLibrariesDecideWhereAdditionsGo()
+    {
+        _configuration.AccessRules = [new() { UserId = _anna.ToString("N"), HasLibrary = true, LibraryName = "Anna" }, new() { UserId = _ben.ToString("N"), HasLibrary = true, LibraryName = "Ben" }];
+        var added = Assert.Single((await As(User(_anna)).AddBest(Movie, false, null, null, null, default)).Value!);
+        Assert.Null(added.Libraries);
+        Assert.Equal([_anna], _adder.GetLibraries()[added.TorrentId].Users);
+
+        // Ben gets the same release, without learning about Anna.
+        var again = Assert.Single((await As(User(_ben)).AddBest(Movie, false, null, null, null, default)).Value!);
+        Assert.Equal((added.TorrentId, (Guid?)null), (again.TorrentId, again.AddedBy));
+        Assert.Null(Assert.Single(As(User(_ben)).GetAdded().Value!).AddedBy);
+        Assert.Equal([_anna, _ben], _adder.GetLibraries()[added.TorrentId].Users);
+        Assert.Null(_sorter.Find(new LibraryTitle(false, "Fake Movie", 1999))?.IsWanted);
+
+        // Another release goes to the same libraries, whoever asks for it.
+        var another = (await As(User(null, true)).AddAnother(added.TorrentId)).Value!;
+        Assert.Equal([_anna, _ben], _adder.GetLibraries()[another.TorrentId].Users);
+        Assert.Equal([Guid.Empty], _access.GetRequester(User(_anna, true)).Libraries);
+    }
+
+    [Fact]
     public async Task UsersNeverSeeWhereReleasesComeFrom()
     {
         var root = _fake.ApiUrl.GetLeftPart(UriPartial.Authority);
