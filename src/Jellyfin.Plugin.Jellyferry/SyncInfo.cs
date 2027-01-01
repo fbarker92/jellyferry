@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Jellyfin.Plugin.Jellyferry;
 
@@ -16,4 +17,5 @@ namespace Jellyfin.Plugin.Jellyferry;
 /// <param name="Hidden">The titles that it left out.</param>
 /// <param name="Unrecognised">The files whose names say too little.</param>
 /// <param name="Unread">The torrents that it could not read.</param>
-public sealed record SyncInfo(bool IsRunning, double? Percent, DateTimeOffset? LastEnd, bool IsFailed, string? Problem, int? Files, int Written, int Removed, int Hidden, int Unrecognised, int Unread);
+/// <param name="Problems">The accounts that it could not read.</param>
+public sealed record SyncInfo(bool IsRunning, double? Percent, DateTimeOffset? LastEnd, bool IsFailed, string? Problem, int? Files, int Written, int Removed, int Hidden, int Unrecognised, int Unread, IReadOnlyList<string> Problems);

@@ -17,4 +17,5 @@ namespace Jellyferry.Core.Browse;
 /// <param name="Request">What it was added for. Null for releases from before version 0.6.</param>
 /// <param name="Preferred">When a user changed to this release. The latest one plays first.</param>
 /// <param name="AddedBy">The ID of the user who added it. Null for releases from before version 0.9.</param>
-public sealed record AddedRelease(string TorrentId, string Name, PickedTitle Pick, DateTimeOffset Added, TorrentState State, double Percent, string? Problem, bool IsOurs, ReleaseRequest? Request = null, DateTimeOffset? Preferred = null, Guid? AddedBy = null);
+/// <param name="LibraryId">The torrent ID in the library, if the service gave the finished torrent another one.</param>
+public sealed record AddedRelease(string TorrentId, string Name, PickedTitle Pick, DateTimeOffset Added, TorrentState State, double Percent, string? Problem, bool IsOurs, ReleaseRequest? Request = null, DateTimeOffset? Preferred = null, Guid? AddedBy = null, string? LibraryId = null);

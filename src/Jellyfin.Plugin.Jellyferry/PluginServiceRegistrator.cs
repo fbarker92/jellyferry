@@ -26,20 +26,38 @@ namespace Jellyfin.Plugin.Jellyferry;
 /// </summary>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
-    // Development only: points the plugin at the fake debrid server.
-    private const string ApiUrlVariable = "JELLYFERRY_REALDEBRID_API_URL";
-
     // Streams are never buffered, so this limits only API replies.
     private const int MaxReplySize = 20_000_000;
+
+    // Development only: points the plugin at the fake debrid server.
+    private static readonly Dictionary<DebridService, string> ApiUrlVariables = new()
+    {
+        [DebridService.RealDebrid] = "JELLYFERRY_REALDEBRID_API_URL",
+        [DebridService.TorBox] = "JELLYFERRY_TORBOX_API_URL",
+        [DebridService.AllDebrid] = "JELLYFERRY_ALLDEBRID_API_URL",
+        [DebridService.Premiumize] = "JELLYFERRY_PREMIUMIZE_API_URL"
+    };
 
     /// <inheritdoc />
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        serviceCollection.AddSingleton(_ => new RealDebridProvider(CreateClient(TimeSpan.FromSeconds(30)), ReadOptions));
-        serviceCollection.AddSingleton<IDebridProvider>(services => services.GetRequiredService<RealDebridProvider>());
         serviceCollection.AddSingleton(services =>
         {
-            var links = new LinkCache(services.GetRequiredService<IDebridProvider>(), TimeProvider.System);
+            var client = CreateClient(TimeSpan.FromSeconds(30));
+            return new DebridAccounts(
+                [
+                    new RealDebridProvider(client, () => ReadOptions(DebridService.RealDebrid)),
+                    new TorBoxProvider(client, () => ReadOptions(DebridService.TorBox)),
+                    new AllDebridProvider(client, () => ReadOptions(DebridService.AllDebrid)),
+                    new PremiumizeProvider(client, () => ReadOptions(DebridService.Premiumize))
+                ],
+                GetServices,
+                GetLogger<DebridAccounts>(services));
+        });
+        serviceCollection.AddSingleton(_ => new FileCopies(Path.Combine(GetPlugin().DataFolderPath, "torrents.json"), GetServices));
+        serviceCollection.AddSingleton(services =>
+        {
+            var links = new LinkCache(services.GetRequiredService<DebridAccounts>(), TimeProvider.System);
             GetPlugin().ConfigurationChanged += (_, _) => links.Clear();
             return links;
         });
@@ -47,7 +65,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<LinkCache>(),
             CreateClient(Timeout.InfiniteTimeSpan),
             new RelayOptions { MaxConnections = GetPlugin().Configuration.MaxConnections },
-            GetLogger<StreamRelay>(services)));
+            GetLogger<StreamRelay>(services),
+            services.GetRequiredService<FileCopies>().Find));
         serviceCollection.AddSingleton(_ => new UrlSigner(SigningKeyFile.LoadOrCreate(
             Path.Combine(GetPlugin().DataFolderPath, "signing.key"))));
         serviceCollection.AddSingleton<RelayUrls>();
@@ -88,7 +107,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => GetPlugin().Configuration,
             new AddLimiter(Path.Combine(GetPlugin().DataFolderPath, "limits.json"), TimeProvider.System, GetLogger<AddLimiter>(services))));
         serviceCollection.AddSingleton(services => new ReleaseAdder(
-            services.GetRequiredService<RealDebridProvider>(),
+            services.GetRequiredService<DebridAccounts>(),
             services.GetRequiredService<ReleaseSearch>(),
             new TorrentFetcher(CreateClient(TimeSpan.FromSeconds(30), false)),
             services.GetRequiredService<TitleSorter>(),
@@ -112,7 +131,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         }
 
         var sources = configuration.ReleaseSources.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim());
-        return sources.SelectMany(s => Uri.TryCreate(s, UriKind.Absolute, out var url) ? [s, url.Host] : new[] { s }).Append(configuration.RealDebridApiKey.Trim());
+        return sources.SelectMany(s => Uri.TryCreate(s, UriKind.Absolute, out var url) ? [s, url.Host] : new[] { s }).Concat(configuration.ListAccounts().Select(a => a.ApiKey));
     }
 
     private static void Wrap<T>(IServiceCollection services, Func<IServiceProvider, T, T> wrap)
@@ -139,14 +158,16 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             MaxResponseContentBufferSize = MaxReplySize
         };
 
-    private static RealDebridOptions ReadOptions()
+    private static DebridOptions ReadOptions(DebridService service)
     {
-        var apiKey = GetPlugin().Configuration.RealDebridApiKey;
-        var testUrl = Environment.GetEnvironmentVariable(ApiUrlVariable);
+        var apiKey = GetPlugin().Configuration.ListAccounts().FirstOrDefault(a => a.Service == service).ApiKey ?? string.Empty;
+        var testUrl = Environment.GetEnvironmentVariable(ApiUrlVariables[service]);
         return string.IsNullOrEmpty(testUrl)
-            ? new RealDebridOptions(apiKey, RealDebridOptions.DefaultBaseUrl, false)
-            : new RealDebridOptions(apiKey, new Uri(testUrl), true);
+            ? new DebridOptions(apiKey, service.BaseUrl, false)
+            : new DebridOptions(apiKey, new Uri(testUrl), true);
     }
+
+    private static IEnumerable<DebridService> GetServices() => GetPlugin().Configuration.ListAccounts().Select(a => a.Service);
 
     private static Plugin GetPlugin() => Plugin.Instance ?? throw new InvalidOperationException("The plugin is not loaded.");
 }

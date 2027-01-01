@@ -7,6 +7,9 @@ services:
     ports: ["${JELLYFERRY_BIND:-127.0.0.1}:8096:8096"]
     environment:
       JELLYFERRY_REALDEBRID_API_URL: http://fakedebrid:8080/rest/1.0/
+      JELLYFERRY_TORBOX_API_URL: http://fakedebrid:8080/tb/
+      JELLYFERRY_ALLDEBRID_API_URL: http://fakedebrid:8080/ad/
+      JELLYFERRY_PREMIUMIZE_API_URL: http://fakedebrid:8080/pm/
     volumes:
       - ./run/config:/config
       - ./run/cache:/cache

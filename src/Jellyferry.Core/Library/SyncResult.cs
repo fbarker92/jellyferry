@@ -19,4 +19,10 @@ public sealed record SyncResult(
     int UnreadTorrents,
     IReadOnlyList<string> Unmatched,
     IReadOnlyList<string> ChangedFolders,
-    int Hidden);
+    int Hidden)
+{
+    /// <summary>
+    /// Gets what went wrong with single accounts. Their titles stayed as they were.
+    /// </summary>
+    public IReadOnlyList<string> Problems { get; init; } = [];
+}

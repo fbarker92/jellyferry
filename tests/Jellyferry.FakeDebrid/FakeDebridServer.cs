@@ -22,7 +22,7 @@ public sealed record LoggedRequest(string Method, string Path, string? Range, st
 /// that also holds an unselected text file, so file numbers and link positions differ.
 /// An optional library.txt adds torrents that reuse those files: name|path=file number|path=file number...
 /// </summary>
-public sealed class FakeDebridServer : IAsyncDisposable
+public sealed partial class FakeDebridServer : IAsyncDisposable
 {
     private const string HosterPrefix = "https://hoster.invalid/d/";
     private readonly WebApplication _app;
@@ -61,7 +61,12 @@ public sealed class FakeDebridServer : IAsyncDisposable
 
             try
             {
-                if (context.Request.Path.StartsWithSegments("/rest") && context.Request.Headers.Authorization != "Bearer " + apiKey)
+                await Task.Delay(ReplyDelay);
+                if (RefuseOther(context, apiKey) is { } refusal)
+                {
+                    await refusal.ExecuteAsync(context);
+                }
+                else if (context.Request.Path.StartsWithSegments("/rest") && context.Request.Headers.Authorization != "Bearer " + apiKey)
                 {
                     context.Response.StatusCode = 401;
                     await context.Response.WriteAsJsonAsync(new { error = "bad_token", error_code = 8 });
@@ -135,10 +140,7 @@ public sealed class FakeDebridServer : IAsyncDisposable
                 return Results.Json(new { error = "unavailable_file", error_code = 24 }, statusCode: 503);
             }
 
-            var token = Guid.NewGuid().ToString("N");
-            _downloads[token] = file;
-            var name = Uri.EscapeDataString(Path.GetFileName(file));
-            return Results.Json(new { id = token, filename = name, filesize = new FileInfo(file).Length, download = $"{context.Request.Scheme}://{context.Request.Host}/dl/{token}/{name}" });
+            return Results.Json(new { id = "x", filename = Path.GetFileName(file), filesize = new FileInfo(file).Length, download = CreateDownload(context, file) });
         });
         api.MapPost("/torrents/addMagnet", async (HttpContext context) =>
         {
@@ -163,12 +165,23 @@ public sealed class FakeDebridServer : IAsyncDisposable
             _torrents.RemoveAll(t => t.Id == id);
             return Results.NoContent();
         });
+        MapOthers();
         MapSources(files);
         _app.MapMethods("/dl/{token}/{name}", ["GET", "HEAD"], Download);
 
         // For the local test server. Only Jellyfin's container can reach these.
         _app.MapPost("/control/expire", ExpireLinks);
-        _app.MapPost("/control/outage", (bool on) => Outage = on);
+        _app.MapPost("/control/outage", (bool on, string? service) =>
+        {
+            if (service is null or "rd")
+            {
+                Outage = on;
+            }
+            else
+            {
+                Down[service] = on;
+            }
+        });
         _app.MapPost("/control/remove", (string id) => _torrents.RemoveAll(t => t.Id == id));
         _app.MapPost("/control/drop", (long? every) => DropEvery = every);
         _app.MapGet("/log", () => Results.Json(Requests));
@@ -199,6 +212,9 @@ public sealed class FakeDebridServer : IAsyncDisposable
 
     /// <summary>Gets or sets a value indicating whether every API call fails.</summary>
     public bool Outage { get; set; }
+
+    /// <summary>Gets or sets how long every reply takes.</summary>
+    public TimeSpan ReplyDelay { get; set; }
 
     /// <summary>Gets or sets how long it takes to create a link.</summary>
     public TimeSpan LinkDelay { get; set; }

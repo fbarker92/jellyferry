@@ -29,7 +29,7 @@ namespace Jellyfin.Plugin.Jellyferry;
 [Authorize(Policy = Policies.RequiresElevation)]
 public class StatusController : ControllerBase
 {
-    private readonly IDebridProvider _provider;
+    private readonly DebridAccounts _accounts;
     private readonly ReleaseSearch _search;
     private readonly StreamRelay _relay;
     private readonly LibraryFolders _folders;
@@ -44,7 +44,7 @@ public class StatusController : ControllerBase
     /// <summary>
     /// Initializes a new instance of the <see cref="StatusController"/> class.
     /// </summary>
-    /// <param name="provider">The debrid provider.</param>
+    /// <param name="accounts">The debrid accounts.</param>
     /// <param name="search">Searches the connected sources.</param>
     /// <param name="relay">The relay.</param>
     /// <param name="folders">The library folders.</param>
@@ -56,7 +56,7 @@ public class StatusController : ControllerBase
     /// <param name="libraryManager">Jellyfin's library manager.</param>
     /// <param name="host">The server.</param>
     public StatusController(
-        IDebridProvider provider,
+        DebridAccounts accounts,
         ReleaseSearch search,
         StreamRelay relay,
         LibraryFolders folders,
@@ -68,7 +68,7 @@ public class StatusController : ControllerBase
         ILibraryManager libraryManager,
         IServerApplicationHost host)
     {
-        _provider = provider;
+        _accounts = accounts;
         _search = search;
         _relay = relay;
         _folders = folders;
@@ -92,7 +92,8 @@ public class StatusController : ControllerBase
         return new StatusInfo(
             plugin.Version.ToString(3),
             _host.ApplicationVersionString,
-            !string.IsNullOrWhiteSpace(plugin.Configuration.RealDebridApiKey),
+            _accounts.Active.Select(a => a.Service.Key).ToList(),
+            DebridService.All.Select(d => new ServiceInfo(d.Key, d.Name)).ToList(),
             plugin.Configuration.ReleaseSources.Count(s => !string.IsNullOrWhiteSpace(s)),
             _folders.List(),
             GetSync(),
@@ -102,26 +103,13 @@ public class StatusController : ControllerBase
     }
 
     /// <summary>
-    /// Asks the debrid service about the account.
+    /// Asks every debrid service about its account.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The account.</returns>
-    [HttpPost("Account")]
-    public async Task<ActionResult<DebridAccount>> CheckAccount(CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await _provider.CheckAccountAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (DebridException ex)
-        {
-            return Problem(ex.Message, statusCode: StatusCodes.Status502BadGateway);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return Problem("Real-Debrid took too long to answer.", statusCode: StatusCodes.Status502BadGateway);
-        }
-    }
+    /// <returns>The accounts, in the order of the settings.</returns>
+    [HttpPost("Accounts")]
+    public async Task<ActionResult<IReadOnlyList<AccountInfo>>> CheckAccounts(CancellationToken cancellationToken)
+        => Ok(await Task.WhenAll(_accounts.Active.Select(a => CheckAsync(a, cancellationToken))).ConfigureAwait(false));
 
     /// <summary>
     /// Tests every release source with a search.
@@ -166,7 +154,22 @@ public class StatusController : ControllerBase
             last?.Removed ?? 0,
             last?.Hidden ?? 0,
             last?.Unmatched.Count ?? 0,
-            last?.UnreadTorrents ?? 0);
+            last?.UnreadTorrents ?? 0,
+            last?.Problems.Select(_log.Redact).ToList() ?? []);
+    }
+
+    private static async Task<AccountInfo> CheckAsync(IDebridAccount account, CancellationToken cancellationToken)
+    {
+        var (key, name, _) = account.Service;
+        try
+        {
+            var found = await account.CheckAccountAsync(cancellationToken).ConfigureAwait(false);
+            return new AccountInfo(key, name, found.IsPremium, found.ExpiresAt, null);
+        }
+        catch (DebridException ex)
+        {
+            return new AccountInfo(key, name, false, null, ex.Message);
+        }
     }
 
     private List<StreamInfo> GetStreams()
@@ -186,7 +189,8 @@ public class StatusController : ControllerBase
                     watched[id].Select(Describe).ToList(),
                     sent?.Connections ?? 0,
                     sent?.Bytes ?? 0,
-                    sent?.Interruptions ?? 0);
+                    sent?.Interruptions ?? 0,
+                    (sent?.Service ?? DebridService.Of(id)).Name);
             })
             .ToList();
     }

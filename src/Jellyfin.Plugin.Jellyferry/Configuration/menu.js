@@ -208,14 +208,14 @@
             versions.replaceChildren.apply(versions, rows.length ? [element('h3', '', 'In your library')].concat(rows) : []);
         }
 
-        // Real-Debrid has to fetch it, and Jellyfin has to find it, before it can play.
+        // The debrid service has to fetch it, and Jellyfin has to find it, before it can play.
         function waitFor(torrentId, status, since) {
             if (!dialog.open) { return; }
             var again = function () { setTimeout(function () { waitFor(torrentId, status, since); }, 3000); };
             Promise.all([call('Jellyferry/Browse/Added'), call('Jellyferry/Sources/' + item.id)]).then(function (answers) {
                 var added = answers[0].filter(function (a) { return a.TorrentId === torrentId; })[0];
                 info = answers[1];
-                var version = info.Versions.filter(function (v) { return v.TorrentId === torrentId; })[0];
+                var version = info.Versions.filter(function (v) { return v.TorrentId === (added && added.LibraryId || torrentId); })[0];
                 if (added && (added.State === 'Failed' || added.State === 3)) {
                     status.textContent = added.Problem;
                 } else if (version) {
@@ -227,7 +227,7 @@
                     status.textContent = info.Versions.length ? 'Fetched. Waiting for Jellyfin to add it…' : 'Fetched. The episodes appear in Jellyfin in a moment.';
                     if (info.Versions.length && Date.now() - since < waitLimit) { again(); }
                 } else {
-                    status.textContent = (added && added.Percent > 0 ? 'Real-Debrid is fetching it: ' + Math.round(added.Percent) + '%.' : 'Waiting for Real-Debrid.') + ' You can close this. It goes on without you.';
+                    status.textContent = (added && added.Percent > 0 ? 'Your debrid service is fetching it: ' + Math.round(added.Percent) + '%.' : 'Waiting for your debrid service.') + ' You can close this. It goes on without you.';
                     if (Date.now() - since < waitLimit) { again(); }
                 }
             }).catch(function (error) { status.textContent = error.message; });

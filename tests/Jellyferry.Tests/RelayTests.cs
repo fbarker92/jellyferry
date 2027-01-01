@@ -153,7 +153,7 @@ public sealed class RelayTests : IAsyncLifetime
     [Fact]
     public async Task PlainHttpLinksAreRefusedOutsideTests()
     {
-        using var strict = new RealDebridProvider(new HttpClient(), () => new RealDebridOptions(Key, Fake.ApiUrl, false));
+        using var strict = new RealDebridProvider(new HttpClient(), () => new DebridOptions(Key, Fake.ApiUrl, false));
         await Assert.ThrowsAsync<DebridException>(() => strict.ResolveAsync(File, default));
     }
 }

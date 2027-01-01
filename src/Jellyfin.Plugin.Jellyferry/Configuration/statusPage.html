@@ -32,14 +32,17 @@
                 <div class="jf-step" data-step="account">
                     <div class="jf-mark" aria-hidden="true">1</div>
                     <div>
-                        <h3>Real-Debrid account</h3>
+                        <h3>Debrid accounts</h3>
                         <p class="jf-account" role="status"></p>
+                        <div class="jf-accounts"></div>
                         <form class="jf-bar jf-key-form">
-                            <input class="emby-input jf-key" type="password" autocomplete="off" aria-label="Real-Debrid API key" />
+                            <select class="emby-select-withcolor emby-select jf-service" style="width: auto" aria-label="Debrid service"></select>
+                            <input class="emby-input jf-key" type="password" autocomplete="off" aria-label="API key" placeholder="API key" />
                             <button is="emby-button" type="submit" class="raised emby-button"><span>Save and test</span></button>
                             <button is="emby-button" type="button" class="raised emby-button jf-test" hidden><span>Test again</span></button>
                         </form>
-                        <p class="jf-dim">Find your API key at real-debrid.com/apitoken. It stays on this server.</p>
+                        <p class="jf-dim"><span class="jf-hint"></span> It stays on this server.</p>
+                        <p class="jf-dim">One account is enough. With more, the first one is used for playing and for new titles, and the next ones take over when it fails.</p>
                     </div>
                 </div>
                 <div class="jf-step" data-step="libraries">
@@ -91,7 +94,11 @@
                 var get = function (name) { return page.querySelector('.jf-' + name); };
                 var types = { Movies: 'movies', Shows: 'tvshows' };
                 var status = null;
-                var account = { state: 'unknown' };
+                var checks = null;
+                var problem = '';
+                var isTesting = false;
+                var shownAccounts = '';
+                var keyPages = { rd: 'real-debrid.com/apitoken', tb: 'torbox.app/settings', ad: 'alldebrid.com/apikeys', pm: 'www.premiumize.me/account' };
                 var log = [];
                 var timer = null;
                 var sent = {};
@@ -129,39 +136,115 @@
                     e.querySelector('.jf-mark').textContent = state === 'done' ? '✓' : state === 'wrong' ? '!' : number;
                 }
 
-                function testAccount() {
-                    account = { state: 'testing' };
-                    showAccount();
-                    return call('Jellyferry/Status/Account', 'POST').then(function (found) {
-                        account = { state: found.IsPremium ? 'good' : 'bad', expires: found.ExpiresAt && new Date(found.ExpiresAt) };
-                        if (!found.IsPremium) { account.problem = 'The key works, but the account is not premium, so Real-Debrid will not stream.'; }
-                    }).catch(function (error) { account = { state: 'bad', problem: error.message }; }).then(showAll);
+                function hasAccount() { return status.Accounts.length > 0; }
+
+                function nameOf(key) { return status.Services.filter(function (s) { return s.Key === key; })[0].Name; }
+
+                function testAccounts() {
+                    checks = null;
+                    problem = '';
+                    isTesting = true;
+                    showAll();
+                    return call('Jellyferry/Status/Accounts', 'POST').then(function (found) {
+                        checks = {};
+                        found.forEach(function (c) { checks[c.Service] = c; });
+                    }).catch(function (error) { problem = error.message; }).then(function () { isTesting = false; showAll(); });
+                }
+
+                function isGood(check) { return check && !check.Problem && check.IsPremium; }
+
+                function describe(check) {
+                    if (!check) { return isTesting ? 'Testing…' : ''; }
+                    if (check.Problem) { return check.Problem; }
+                    if (!check.IsPremium) { return 'The key works, but the account is not premium, so ' + check.Name + ' will not stream.'; }
+                    var end = check.ExpiresAt && new Date(check.ExpiresAt);
+                    if (!end) { return 'Connected. The account is premium.'; }
+                    var days = Math.floor((end - Date.now()) / 86400000);
+                    return 'Connected. Premium until ' + end.toLocaleDateString([], { dateStyle: 'long' }) + (days < 14 ? ', in ' + count(Math.max(days, 0), 'day', 'days') : '') + '.';
+                }
+
+                // Every account that is set up works, some do, or none.
+                function accountState() {
+                    if (problem) { return 'bad'; }
+                    if (!checks) { return ''; }
+                    var good = status.Accounts.filter(function (key) { return isGood(checks[key]); }).length;
+                    return good === status.Accounts.length ? 'good' : good ? 'some' : 'bad';
+                }
+
+                function button(text, label, action) {
+                    var b = element('button', 'raised emby-button');
+                    b.type = 'button';
+                    b.setAttribute('aria-label', label);
+                    b.appendChild(element('span', '', text));
+                    b.addEventListener('click', function () { action(b); });
+                    return b;
                 }
 
                 function showAccount() {
-                    get('key').placeholder = status.HasKey ? 'A key is saved. Enter another to replace it.' : 'API key';
-                    get('test').hidden = !status.HasKey;
-                    var days = account.expires ? Math.floor((account.expires - Date.now()) / 86400000) : null;
-                    get('account').textContent = !status.HasKey ? 'Enter your API key to connect your account.'
-                        : account.state === 'testing' ? 'Testing…'
-                        : account.state === 'bad' ? account.problem
-                        : account.state === 'good' ? 'Connected. ' + (account.expires ? 'Premium until ' + account.expires.toLocaleDateString([], { dateStyle: 'long' }) + (days < 14 ? ', in ' + count(Math.max(days, 0), 'day', 'days') : '') + '.' : 'The account is premium.')
-                        : '';
-                    mark('account', account.state === 'good' ? 'done' : account.state === 'bad' && status.HasKey ? 'wrong' : '');
+                    var service = get('service');
+                    if (!service.options.length) {
+                        status.Services.forEach(function (s) { service.add(new Option(s.Name, s.Key)); });
+                        showHint();
+                    }
+                    get('test').hidden = !hasAccount();
+                    get('account').textContent = problem || (hasAccount() ? '' : 'Choose your debrid service and enter your API key.');
+                    mark('account', !hasAccount() ? '' : { good: 'done', some: 'wrong', bad: 'wrong' }[accountState()] || '');
+
+                    // Only when something changed, so the keyboard focus stays.
+                    var key = JSON.stringify([status.Accounts, checks, isTesting]);
+                    if (key === shownAccounts) { return; }
+                    shownAccounts = key;
+                    get('accounts').replaceChildren.apply(get('accounts'), status.Accounts.map(function (key, i) {
+                        var check = checks && checks[key];
+                        var name = nameOf(key);
+                        var row = element('div', 'jf-row');
+                        var bar = element('div', 'jf-bar');
+                        row.append(element('strong', '', name + (status.Accounts.length > 1 && !i ? ' (used first)' : '')), element('div', check && !isGood(check) ? 'jf-bad' : 'jf-dim', describe(check)), bar);
+                        if (i) {
+                            bar.append(button('Use first', 'Use ' + name + ' first', function () {
+                                change(function (accounts) {
+                                    return accounts.filter(function (a) { return a.Service === key; }).concat(accounts.filter(function (a) { return a.Service !== key; }));
+                                });
+                            }));
+                        }
+                        bar.append(button('Remove', 'Remove ' + name, function (b) {
+                            if (!b.isAsked) {
+                                b.isAsked = true;
+                                b.firstChild.textContent = 'Remove it?';
+                                b.setAttribute('aria-label', 'Yes, remove ' + name);
+                                bar.append(element('span', 'jf-dim', 'Titles that no other account has leave the library after two syncs. Nothing is deleted at ' + name + '.'));
+                                return;
+                            }
+                            change(function (accounts) { return accounts.filter(function (a) { return a.Service !== key; }); });
+                        }));
+                        return row;
+                    }));
+                }
+
+                function showHint() {
+                    var key = get('service').value;
+                    get('hint').textContent = 'Find your ' + nameOf(key) + ' API key at ' + keyPages[key] + '.';
+                }
+
+                function change(edit) {
+                    return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.Accounts = edit(config.Accounts || []);
+                        return ApiClient.updatePluginConfiguration(pluginId, config).then(function () {
+                            status.Accounts = config.Accounts.filter(function (a) { return a.ApiKey; }).map(function (a) { return a.Service; });
+                        });
+                    }).then(testAccounts, function () { problem = 'This could not be saved. Try again.'; showAll(); });
                 }
 
                 function saveKey(e) {
                     e.preventDefault();
                     var key = get('key').value.trim();
+                    var service = get('service').value;
                     if (!key) { get('account').textContent = 'Enter an API key first.'; return; }
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        config.RealDebridApiKey = key;
-                        return ApiClient.updatePluginConfiguration(pluginId, config);
-                    }).then(function () {
-                        get('key').value = '';
-                        status.HasKey = true;
-                        return testAccount();
-                    }).catch(function () { get('account').textContent = 'The key could not be saved. Try again.'; });
+                    change(function (accounts) {
+                        var known = accounts.filter(function (a) { return a.Service === service; })[0];
+                        if (known) { known.ApiKey = key; return accounts; }
+                        return accounts.concat({ Service: service, ApiKey: key });
+                    }).then(function () { if (!problem) { get('key').value = ''; } });
                 }
 
                 function showLibraries() {
@@ -189,7 +272,7 @@
                             label.htmlFor = input.id = 'jf-name-' + folder.Name;
                             input.required = true;
                             input.maxLength = 80;
-                            input.value = names.indexOf(folder.Name.toLowerCase()) < 0 ? folder.Name : folder.Name + ' (Real-Debrid)';
+                            input.value = names.indexOf(folder.Name.toLowerCase()) < 0 ? folder.Name : folder.Name + ' (debrid)';
                             create.type = 'submit';
                             create.appendChild(element('span', '', 'Create library'));
                             create.setAttribute('aria-label', 'Create a library for ' + folder.Name.toLowerCase());
@@ -203,7 +286,7 @@
                                 // With a scan, because its files can be there already, and then the sync changes nothing.
                                 call('Library/VirtualFolders', 'POST', { name: name, collectionType: types[folder.Name], paths: folder.Path, refreshLibrary: true }, { LibraryOptions: {} })
                                     .then(load)
-                                    .then(function () { if (status.HasKey) { return startSync(); } })
+                                    .then(function () { if (hasAccount()) { return startSync(); } })
                                     .catch(function (error) { create.disabled = false; note.textContent = error.message; });
                             });
                             return form;
@@ -223,9 +306,9 @@
                     var sync = status.Sync;
                     var isRunning = sync.IsRunning || isStarting;
                     var hasResult = typeof sync.Files === 'number';
-                    get('start').disabled = !status.HasKey || isRunning;
+                    get('start').disabled = !hasAccount() || isRunning;
                     var end = sync.LastEnd ? new Date(sync.LastEnd).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
-                    get('sync').textContent = !status.HasKey ? 'Connect your account first.'
+                    get('sync').textContent = !hasAccount() ? 'Connect your account first.'
                         : isRunning ? 'Syncing… ' + (sync.Percent ? Math.round(sync.Percent) + '%. ' : '') + 'The first sync takes about a minute for every 150 torrents.'
                         : sync.IsFailed ? 'The last sync did not finish (' + end + '). ' + (sync.Problem || '') + ' Nothing was removed. It tries again every hour.'
                         : hasResult ? count(sync.Files, 'file', 'files') + ' in your library. Last sync: ' + end + '.'
@@ -236,9 +319,9 @@
                         sync.Hidden ? count(sync.Hidden, 'title', 'titles') + ' hidden' : '',
                         sync.Unrecognised ? count(sync.Unrecognised, 'file', 'files') + ' not recognised' : '',
                         sync.Unread ? count(sync.Unread, 'torrent', 'torrents') + ' could not be read, next try at the next sync' : ''
-                    ].filter(Boolean).join(' · ');
+                    ].concat((sync.Problems || []).map(function (p) { return p + ' Its titles stayed as they were.'; })).filter(Boolean).join(' · ');
                     get('unknown').hidden = !sync.Unrecognised;
-                    mark('sync', !status.HasKey || isRunning ? '' : sync.IsFailed ? 'wrong' : hasResult ? 'done' : '');
+                    mark('sync', !hasAccount() || isRunning ? '' : sync.IsFailed || (sync.Problems || []).length ? 'wrong' : hasResult ? 'done' : '');
                 }
 
                 function showSources() {
@@ -264,7 +347,7 @@
                 function showStreams() {
                     var now = Date.now();
                     var next = {};
-                    get('connections').textContent = status.Connections + ' of ' + status.MaxConnections + ' connections to Real-Debrid in use';
+                    get('connections').textContent = status.Connections + ' of ' + status.MaxConnections + ' connections to your debrid services in use';
                     get('streams').replaceChildren.apply(get('streams'), status.Streams.length ? status.Streams.map(function (stream) {
                         var before = sent[stream.Id];
                         next[stream.Id] = { bytes: stream.Bytes, time: now };
@@ -276,12 +359,13 @@
                         });
                         if (!stream.Viewers.length) { row.append(element('div', 'jf-dim', 'Jellyfin is reading this file')); }
                         row.append(element('div', 'jf-dim', [
+                            'From ' + stream.Service,
                             size(stream.Bytes) + ' sent',
                             speed === null ? '' : speed < 0.05 ? 'nothing needed right now' : speed.toFixed(1) + ' Mbit/s',
                             stream.Interruptions ? count(stream.Interruptions, 'interruption', 'interruptions') + ' repaired' : ''
                         ].filter(Boolean).join(' · ')));
                         return row;
-                    }) : [element('p', '', 'Nothing is playing from Real-Debrid.')]);
+                    }) : [element('p', '', 'Nothing is playing from your debrid services.')]);
                     sent = next;
                 }
 
@@ -299,7 +383,7 @@
                 function copyReport() {
                     var sync = status.Sync;
                     var text = ['Jellyferry ' + status.Version + ', Jellyfin ' + status.ServerVersion,
-                        'Account: ' + (status.HasKey ? account.state === 'good' ? 'works' : account.problem || 'not tested' : 'no key'),
+                        'Accounts: ' + (status.Accounts.map(function (key) { return nameOf(key) + ' (' + (checks && checks[key] ? isGood(checks[key]) ? 'works' : checks[key].Problem || 'not premium' : 'not tested') + ')'; }).join(', ') || 'none'),
                         'Folders in libraries: ' + (status.Folders.filter(function (f) { return f.IsInLibrary; }).map(function (f) { return f.Name; }).join(', ') || 'none'),
                         'Last sync: ' + (sync.LastEnd || 'never') + (sync.IsFailed ? ', failed: ' + (sync.Problem || 'no reason given') : '') + ', files: ' + (typeof sync.Files === 'number' ? sync.Files : 'unknown'),
                         'Sources: ' + status.Sources, 'Connections: ' + status.Connections + ' of ' + status.MaxConnections, ''
@@ -316,10 +400,10 @@
 
                 function showSummary() {
                     var inUse = status.Folders.filter(function (f) { return types[f.Name]; }).every(function (f) { return f.IsInLibrary; });
-                    get('summary').textContent = !status.HasKey || !inUse || typeof status.Sync.Files !== 'number' && !status.Sync.IsFailed ? 'Follow steps 1 to 3 to get your Real-Debrid files into Jellyfin.'
-                        : account.state === 'bad' || status.Sync.IsFailed ? 'Something needs your attention.'
-                        : account.state !== 'good' ? 'Checking…'
-                        : status.Sync.Files ? 'Everything works. Your titles are in your Jellyfin libraries.' : 'Everything works, but there is nothing to show yet. Add something to your Real-Debrid account, then sync.';
+                    get('summary').textContent = !hasAccount() || !inUse || typeof status.Sync.Files !== 'number' && !status.Sync.IsFailed ? 'Follow steps 1 to 3 to get your debrid files into Jellyfin.'
+                        : accountState() === 'bad' || accountState() === 'some' || (status.Sync.Problems || []).length || status.Sync.IsFailed ? 'Something needs your attention.'
+                        : accountState() !== 'good' ? 'Checking…'
+                        : status.Sync.Files ? 'Everything works. Your titles are in your Jellyfin libraries.' : 'Everything works, but there is nothing to show yet. Add something to your debrid account, then sync.';
                 }
 
                 function showAll() {
@@ -349,14 +433,16 @@
                 }
 
                 get('key-form').addEventListener('submit', saveKey);
-                get('test').addEventListener('click', testAccount);
+                get('service').addEventListener('change', showHint);
+                get('test').addEventListener('click', testAccounts);
                 get('start').addEventListener('click', startSync);
                 get('test-sources').addEventListener('click', testSources);
                 get('copy').addEventListener('click', copyReport);
                 page.addEventListener('pageshow', function () {
                     sent = {};
                     shownFolders = '';
-                    poll().then(function () { if (status && status.HasKey) { testAccount(); } });
+                    shownAccounts = '';
+                    poll().then(function () { if (status && hasAccount()) { testAccounts(); } });
                 });
                 page.addEventListener('pagehide', function () { clearTimeout(timer); });
             })();

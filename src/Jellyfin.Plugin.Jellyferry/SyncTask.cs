@@ -27,7 +27,7 @@ public class SyncTask : IScheduledTask
 
     private static readonly TimeSpan _removalDelay = TimeSpan.FromMinutes(15);
 
-    private readonly IDebridProvider _provider;
+    private readonly DebridAccounts _accounts;
     private readonly RelayUrls _urls;
     private readonly ReleaseAdder _adder;
     private readonly TitleSorter _sorter;
@@ -41,7 +41,7 @@ public class SyncTask : IScheduledTask
     /// <summary>
     /// Initializes a new instance of the <see cref="SyncTask"/> class.
     /// </summary>
-    /// <param name="provider">The debrid provider.</param>
+    /// <param name="accounts">The debrid accounts.</param>
     /// <param name="urls">Builds the relay URLs.</param>
     /// <param name="adder">Knows the titles that were chosen in the browser.</param>
     /// <param name="sorter">Chooses the library of each title.</param>
@@ -53,7 +53,7 @@ public class SyncTask : IScheduledTask
     /// <param name="log">Keeps the messages for the status page.</param>
     /// <param name="logger">The logger.</param>
     public SyncTask(
-        IDebridProvider provider,
+        DebridAccounts accounts,
         RelayUrls urls,
         ReleaseAdder adder,
         TitleSorter sorter,
@@ -65,7 +65,7 @@ public class SyncTask : IScheduledTask
         LogBuffer log,
         ILogger<SyncTask> logger)
     {
-        _provider = provider;
+        _accounts = accounts;
         _urls = urls;
         _adder = adder;
         _sorter = sorter;
@@ -93,14 +93,15 @@ public class SyncTask : IScheduledTask
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         var plugin = Plugin.Instance!;
-        if (string.IsNullOrWhiteSpace(plugin.Configuration.RealDebridApiKey))
+        var active = _accounts.Active;
+        if (active.Count == 0)
         {
-            _logger.LogInformation("Sync skipped: no Real-Debrid API key is set");
+            _logger.LogInformation("Sync skipped: no debrid account is set up");
             return;
         }
 
         var sync = new LibrarySync(
-            _provider,
+            active,
             new LibraryFolder(_folders.Root),
             Path.Combine(plugin.DataFolderPath, "torrents.json"),
             _urls.Create,

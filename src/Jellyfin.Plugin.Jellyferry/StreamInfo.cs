@@ -11,4 +11,5 @@ namespace Jellyfin.Plugin.Jellyferry;
 /// <param name="Connections">The connections to the debrid service.</param>
 /// <param name="Bytes">The bytes sent so far.</param>
 /// <param name="Interruptions">How often the connection broke and was continued.</param>
-public sealed record StreamInfo(string Id, string Name, IReadOnlyList<ViewerInfo> Viewers, int Connections, long Bytes, int Interruptions);
+/// <param name="Service">The debrid service that it comes from.</param>
+public sealed record StreamInfo(string Id, string Name, IReadOnlyList<ViewerInfo> Viewers, int Connections, long Bytes, int Interruptions, string Service);

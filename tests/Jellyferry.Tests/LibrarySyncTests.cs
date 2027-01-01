@@ -16,6 +16,9 @@ public sealed class LibrarySyncTests : IDisposable
     private const string Movie = "Movies/Silver Harbor (2016)/Silver Harbor (2016) - 1080p BluRay.strm";
     private readonly string _root = Directory.CreateTempSubdirectory("jellyferry").FullName;
     private readonly StubAccount _account = new();
+    private readonly List<StubAccount> _others = [];
+    private readonly Dictionary<string, PickedTitle> _picks = [];
+    private StubAccount? _removed;
     private string _host = "http://127.0.0.1:8096";
 
     public LibrarySyncTests()
@@ -241,22 +244,105 @@ public sealed class LibrarySyncTests : IDisposable
         Assert.Equal(["lib", "state"], Directory.GetFileSystemEntries(_root).Select(Path.GetFileName).Order());
     }
 
+    [Fact]
+    public async Task SameFileInTwoAccountsIsOneVersion()
+    {
+        var second = AddSecond();
+        second.Add("tb-1", "Silver.Harbor.2016.1080p.BluRay");
+        second.Add("tb-2", "Paper Moon (1988) 1080p");
+        var result = await SyncAsync();
+        Assert.Equal((4, 0), (result.Total, result.Problems.Count));
+        Assert.Contains("/rd-A-1?", Read(Movie), StringComparison.Ordinal);
+        Assert.Equal(4, Files().Length);
+
+        // The copy takes over as soon as the first one has gone, without a gap.
+        _account.Torrents.RemoveAt(0);
+        await SyncAsync();
+        Assert.Contains("/tb-1-1?", Read(Movie), StringComparison.Ordinal);
+        Assert.Equal(4, Files().Length);
+
+        var copies = new FileCopies(State, () => [DebridService.RealDebrid, DebridService.TorBox]);
+        Assert.Equal(["tb-1-1"], copies.Find("rd-A-1"));
+        Assert.Equal(["rd-A-1"], copies.Find("tb-1-1"));
+        Assert.Empty(copies.Find("tb-2-1"));
+        Assert.Empty(copies.Find("rd-unknown-1"));
+        Assert.Empty(new FileCopies(State, () => [DebridService.RealDebrid]).Find("rd-A-1"));
+        Assert.Empty(new FileCopies(State + ".missing", () => DebridService.All).Find("rd-A-1"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OneAccountThatFailsKeepsItsTitlesAndTheOtherGoesOn(bool isEmpty)
+    {
+        var second = AddSecond();
+        second.Add("tb-2", "Paper Moon (1988) 1080p");
+        await SyncAsync();
+        second.ListFails = !isEmpty;
+        second.Torrents.Clear();
+        _account.Add("C", "Green Lantern Lane (1999) 1080p");
+        for (var i = 0; i < 4; i++)
+        {
+            var result = await SyncAsync();
+            Assert.Equal((5, 0), (result.Total, result.Removed));
+            Assert.Single(result.Problems);
+        }
+
+        _account.ListFails = true;
+        second.ListFails = true;
+        await Assert.ThrowsAsync<DebridException>(SyncAsync);
+        Assert.Equal(5, Files().Length);
+    }
+
+    [Fact]
+    public async Task TitlesOfARemovedAccountLeaveAfterTheUsualWait()
+    {
+        AddSecond().Add("tb-2", "Paper Moon (1988) 1080p");
+        await SyncAsync();
+        _removed = _others[0];
+        await SyncAsync();
+        Assert.Equal(4, Files().Length);
+        await SyncAsync();
+        Assert.Equal(3, Files().Length);
+    }
+
+    [Fact]
+    public async Task ChoiceForACopyCountsForTheOneThatIsKept()
+    {
+        AddSecond().Add("tb-1", "Silver.Harbor.2016.1080p.BluRay");
+        await SyncAsync();
+        _picks["tb-1"] = new PickedTitle("Another Name", 2001, false, null, null);
+        await SyncAsync();
+        Assert.Contains("/rd-A-1?", Read(Files().Single(f => f.StartsWith("Movies/Another Name", StringComparison.Ordinal))), StringComparison.Ordinal);
+    }
+
+    private StubAccount AddSecond()
+    {
+        _others.Add(new StubAccount(DebridService.TorBox));
+        return _others[0];
+    }
+
+    private string Read(string file) => File.ReadAllText(Path.Combine(_root, "lib", file));
+
     private string[] Files() => Directory.GetFiles(Path.Combine(_root, "lib"), "*.strm", SearchOption.AllDirectories)
         .Select(f => Path.GetRelativePath(Path.Combine(_root, "lib"), f)).Order(StringComparer.Ordinal).ToArray();
 
     private DateTime[] Times() => Files().Select(f => File.GetLastWriteTimeUtc(Path.Combine(_root, "lib", f))).ToArray();
 
     private Task<SyncResult> SyncAsync() => new LibrarySync(
-        _account,
+        _others.Prepend(_account).Where(a => a != _removed).ToList(),
         new LibraryFolder(Path.Combine(_root, "lib")),
         State,
         id => $"{_host}/Jellyferry/Stream/{id}?sig=x",
         TimeSpan.Zero,
-        NullLogger.Instance).RunAsync(new Progress<double>(), default);
+        NullLogger.Instance,
+        picks: _picks).RunAsync(new Progress<double>(), default);
 
-    private sealed class StubAccount : IDebridProvider
+    private sealed class StubAccount(DebridService? service = null) : IDebridProvider
     {
         private readonly Dictionary<string, DebridFile[]> _files = [];
+
+        public DebridService Service => service ?? DebridService.RealDebrid;
 
         public List<DebridTorrent> Torrents { get; } = [];
 

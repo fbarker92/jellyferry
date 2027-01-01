@@ -1,8 +1,10 @@
 using System;
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -27,6 +29,9 @@ public sealed class StreamRelay : IDisposable
     // A connection must deliver this much before its failure stops counting against the retry limit.
     private const int UsefulProgress = 1024 * 1024;
 
+    // Waiting for a broken account is pointless when another one has the file.
+    private const int AttemptsWithCopy = 2;
+
     private static readonly string[] _requestHeaders = [HeaderNames.Range, HeaderNames.IfRange];
 
     private static readonly string[] _contentHeaders =
@@ -43,6 +48,8 @@ public sealed class StreamRelay : IDisposable
     private readonly ILogger<StreamRelay> _logger;
     private readonly ConcurrencyLimiter _connections;
     private readonly StreamActivity _activity = new(TimeProvider.System);
+    private readonly Func<string, IReadOnlyList<string>> _getCopies;
+    private readonly ConcurrentDictionary<string, (string Copy, DateTimeOffset Until)> _detours = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamRelay"/> class.
@@ -51,13 +58,15 @@ public sealed class StreamRelay : IDisposable
     /// <param name="httpClient">The HTTP client for media. It must have no overall timeout.</param>
     /// <param name="options">The limits.</param>
     /// <param name="logger">The logger.</param>
-    public StreamRelay(LinkCache links, HttpClient httpClient, RelayOptions options, ILogger<StreamRelay> logger)
+    /// <param name="getCopies">Lists the same file in other accounts.</param>
+    public StreamRelay(LinkCache links, HttpClient httpClient, RelayOptions options, ILogger<StreamRelay> logger, Func<string, IReadOnlyList<string>>? getCopies = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _links = links;
         _httpClient = httpClient;
         _options = options;
         _logger = logger;
+        _getCopies = getCopies ?? (_ => []);
         _connections = new ConcurrencyLimiter(new ConcurrencyLimiterOptions
         {
             PermitLimit = MaxConnections,
@@ -80,7 +89,8 @@ public sealed class StreamRelay : IDisposable
     /// Lists the files that were streamed in the last minutes.
     /// </summary>
     /// <returns>The files, the latest first.</returns>
-    public IReadOnlyList<FileActivity> ListActivity() => _activity.List();
+    public IReadOnlyList<FileActivity> ListActivity()
+        => _activity.List().Select(a => _detours.TryGetValue(a.FileId, out var detour) && detour.Until > DateTimeOffset.UtcNow ? a with { Service = DebridService.Of(detour.Copy) } : a).ToList();
 
     /// <summary>
     /// Relays one request. The caller must already have checked the signature.
@@ -277,9 +287,68 @@ public sealed class StreamRelay : IDisposable
     }
 
     /// <summary>
-    /// Opens a connection to the file, getting a new link after each failure.
+    /// Opens a connection to the file, or to its copy in another account if this one fails.
     /// </summary>
     private async Task<UpstreamConnection> OpenAsync(
+        string fileId,
+        Func<Uri, HttpRequestMessage> createRequest,
+        ContentRangeHeaderValue? expected,
+        Attempts attempts,
+        CancellationToken aborted)
+    {
+        // A player opens many connections, and not each of them should wait for the same failure.
+        var copies = _getCopies(fileId);
+        var isDetour = _detours.TryGetValue(fileId, out var detour) && copies.Count > 0 && detour.Until > DateTimeOffset.UtcNow;
+        DebridException? problem = null;
+        attempts.Limit = copies.Count > 0 ? AttemptsWithCopy : int.MaxValue;
+        if (!isDetour)
+        {
+            _detours.TryRemove(fileId, out _);
+            try
+            {
+                return await OpenOneAsync(fileId, createRequest, expected, attempts, aborted).ConfigureAwait(false);
+            }
+            catch (DebridException ex)
+            {
+                problem = ex;
+            }
+        }
+
+        foreach (var copy in copies.OrderByDescending(c => isDetour && c == detour.Copy))
+        {
+            try
+            {
+                attempts.Reset();
+                var connection = await OpenOneAsync(copy, createRequest, expected, attempts, aborted).ConfigureAwait(false);
+                if (!isDetour || detour.Copy != copy)
+                {
+                    _logger.LogWarning("File {FileId} plays from {Service} for now: {Reason}", fileId, DebridService.Of(copy).Name, problem?.Message ?? "the other copy failed");
+                    _detours[fileId] = (copy, DateTimeOffset.UtcNow + _options.DetourTime);
+                }
+
+                return connection;
+            }
+            catch (DebridException ex)
+            {
+                problem ??= ex;
+            }
+        }
+
+        if (isDetour)
+        {
+            // The copy failed too. Perhaps the first account is back.
+            _detours.TryRemove(fileId, out _);
+            attempts.Reset();
+            return await OpenOneAsync(fileId, createRequest, expected, attempts, aborted).ConfigureAwait(false);
+        }
+
+        throw problem!;
+    }
+
+    /// <summary>
+    /// Opens a connection to one file, getting a new link after each failure.
+    /// </summary>
+    private async Task<UpstreamConnection> OpenOneAsync(
         string fileId,
         Func<Uri, HttpRequestMessage> createRequest,
         ContentRangeHeaderValue? expected,
@@ -343,7 +412,15 @@ public sealed class StreamRelay : IDisposable
         private int _started;
         private long _progress;
 
-        public bool CanRetry => _started < options.MaxAttempts;
+        public int Limit { get; set; } = int.MaxValue;
+
+        public bool CanRetry => _started < Math.Min(Limit, options.MaxAttempts);
+
+        public void Reset()
+        {
+            _started = 0;
+            _progress = 0;
+        }
 
         public void AddProgress(int count)
         {

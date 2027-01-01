@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,8 +7,13 @@ namespace Jellyferry.Core;
 /// <summary>
 /// A debrid service that can list the files in an account and turn one into a direct link.
 /// </summary>
-public interface IDebridProvider
+public interface IDebridProvider : ILinkResolver
 {
+    /// <summary>
+    /// Gets the service.
+    /// </summary>
+    DebridService Service { get; }
+
     /// <summary>
     /// Checks that the configured account works.
     /// </summary>
@@ -31,12 +35,4 @@ public interface IDebridProvider
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The files.</returns>
     Task<IReadOnlyList<DebridFile>> ListFilesAsync(string torrentId, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Resolves a file to a direct link. The link is a secret and must not be logged or sent to a client.
-    /// </summary>
-    /// <param name="fileId">The file ID.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The direct link.</returns>
-    Task<Uri> ResolveAsync(string fileId, CancellationToken cancellationToken);
 }

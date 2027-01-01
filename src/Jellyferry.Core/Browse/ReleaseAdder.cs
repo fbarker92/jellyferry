@@ -16,6 +16,9 @@ namespace Jellyferry.Core.Browse;
 public sealed class ReleaseAdder : IDisposable
 {
     private const int MaxAttempts = 5;
+    private const string NoVideo = "This release holds no video that can be streamed. Choose another one.";
+
+    private static readonly TimeSpan _doubleClick = TimeSpan.FromMinutes(10);
 
     private readonly IDebridAdder _debrid;
     private readonly ReleaseSearch _search;
@@ -83,7 +86,7 @@ public sealed class ReleaseAdder : IDisposable
     {
         lock (_lock)
         {
-            return Load().GetValueOrDefault(torrentId);
+            return Load().GetValueOrDefault(torrentId) ?? Load().Values.FirstOrDefault(a => a.LibraryId == torrentId);
         }
     }
 
@@ -92,7 +95,7 @@ public sealed class ReleaseAdder : IDisposable
     /// </summary>
     /// <returns>The titles.</returns>
     public IReadOnlyDictionary<string, PickedTitle> GetPicks()
-        => List().Where(a => a.State != TorrentState.Failed).ToDictionary(a => a.TorrentId, a => a.Pick, StringComparer.Ordinal);
+        => List().Where(a => a.State != TorrentState.Failed).DistinctBy(a => a.LibraryId ?? a.TorrentId).ToDictionary(a => a.LibraryId ?? a.TorrentId, a => a.Pick, StringComparer.Ordinal);
 
     /// <summary>
     /// Adds the release with the most seeders for each resolution. If one is refused, the next one follows.
@@ -222,6 +225,9 @@ public sealed class ReleaseAdder : IDisposable
             var (magnet, file) = release.Magnet is not null ? (release.Magnet, null) : await _fetcher.FetchAsync(release.Link!, cancellationToken).ConfigureAwait(false);
             var hash = release.InfoHash ?? MagnetLink.FindHash(magnet);
             var known = hash is null ? null : await _debrid.FindAsync(hash, cancellationToken).ConfigureAwait(false);
+
+            // Premiumize cannot look for a torrent, so a second click counts as known.
+            known ??= List().FirstOrDefault(a => DebridService.Of(a.TorrentId) == DebridService.Premiumize && a.State != TorrentState.Failed && DateTimeOffset.UtcNow - a.Added < _doubleClick && a.Request is { Tried: [.., var last] } && last == release.Key)?.TorrentId;
             AddedRelease added;
             if (known is not null)
             {
@@ -230,7 +236,7 @@ public sealed class ReleaseAdder : IDisposable
                     var isMoved = SetLibrary();
                     if (isPreferred)
                     {
-                        Update(known, a => a with { Preferred = preferred });
+                        Update(earlier.TorrentId, a => a with { Preferred = preferred });
                     }
 
                     if (isMoved && earlier.State == TorrentState.Ready)
@@ -328,17 +334,20 @@ public sealed class ReleaseAdder : IDisposable
                     var videos = ReleaseMatcher.Match(added.Name, progress.Files).Select(f => f.File.Id).ToList();
                     if (videos.Count == 0)
                     {
-                        await FailAsync(added, "This release holds no video that can be streamed. Choose another one.", cancellationToken).ConfigureAwait(false);
+                        await FailAsync(added, NoVideo, cancellationToken).ConfigureAwait(false);
                         return;
                     }
 
                     await _debrid.SelectFilesAsync(added.TorrentId, videos, cancellationToken).ConfigureAwait(false);
                     break;
                 case TorrentState.Failed:
-                    await FailAsync(added, "Real-Debrid could not fetch this release. Choose another one.", cancellationToken).ConfigureAwait(false);
+                    await FailAsync(added, $"{DebridService.Of(added.TorrentId).Name} could not fetch this release. Choose another one.", cancellationToken).ConfigureAwait(false);
+                    break;
+                case TorrentState.Ready when progress.Files.Count > 0 && ReleaseMatcher.Match(added.Name, progress.Files).Count == 0:
+                    await FailAsync(added, NoVideo, cancellationToken).ConfigureAwait(false);
                     break;
                 case TorrentState.Ready:
-                    Update(added.TorrentId, a => a with { State = TorrentState.Ready, Percent = 100 });
+                    Update(added.TorrentId, a => a with { State = TorrentState.Ready, Percent = 100, LibraryId = progress.LibraryId });
                     _logger.LogInformation("Added torrent {TorrentId} is ready", added.TorrentId);
                     _onReady();
                     break;
@@ -349,7 +358,7 @@ public sealed class ReleaseAdder : IDisposable
         }
         catch (DebridException ex) when (ex.IsMissing)
         {
-            Update(added.TorrentId, a => a with { State = TorrentState.Failed, Problem = "It was removed from the Real-Debrid account." });
+            Update(added.TorrentId, a => a with { State = TorrentState.Failed, Problem = $"It was removed from the {DebridService.Of(added.TorrentId).Name} account." });
         }
         catch (DebridException ex)
         {

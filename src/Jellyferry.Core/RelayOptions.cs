@@ -33,6 +33,11 @@ public sealed record RelayOptions
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
+    /// Gets how long a file plays from another account before its own one is tried again.
+    /// </summary>
+    public TimeSpan DetourTime { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// Gets how many times in a row a connection may fail without useful progress.
     /// </summary>
     public int MaxAttempts { get; init; } = 4;

@@ -9,15 +9,10 @@
         <div data-role="content">
             <div class="content-primary">
                 <h1>Jellyferry</h1>
-                <p>New here, or is something wrong? <a is="emby-linkbutton" class="button-link" href="#/configurationpage?name=JellyferryStatus">Open the setup and status page</a></p>
+                <p>Set up your debrid accounts and see how everything is doing on the <a is="emby-linkbutton" class="button-link" href="#/configurationpage?name=JellyferryStatus">setup and status page</a>.</p>
                 <form id="JellyferryConfigForm">
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="RealDebridApiKey">Real-Debrid API key</label>
-                        <input id="RealDebridApiKey" type="password" is="emby-input" autocomplete="off" />
-                        <div class="fieldDescription">Find it at real-debrid.com/apitoken. It stays on this server.</div>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="MaxConnections">Maximum connections to Real-Debrid</label>
+                        <label class="inputLabel inputLabelUnfocused" for="MaxConnections">Maximum connections to your debrid services</label>
                         <input id="MaxConnections" type="number" is="emby-input" min="1" max="200" required />
                         <div class="fieldDescription">One viewer can use two or three. Restart Jellyfin after changing this.</div>
                     </div>
@@ -32,7 +27,7 @@
                             <option value="false">Everything in the account</option>
                             <option value="true">Only what I pick</option>
                         </select>
-                        <div class="fieldDescription">With "Only what I pick", Jellyfin shows the titles you added on the browse page, and those you choose to show under "Your titles" there. All others leave Jellyfin at the next sync, but stay in your Real-Debrid account. In both cases you can hide single titles.</div>
+                        <div class="fieldDescription">With "Only what I pick", Jellyfin shows the titles you added on the browse page, and those you choose to show under "Your titles" there. All others leave Jellyfin at the next sync, but stay in your debrid account. In both cases you can hide single titles.</div>
                     </div>
                     <div class="selectContainer">
                         <label class="selectLabel" for="DefaultResolution">Default resolution</label>
@@ -75,13 +70,13 @@
                     </div>
                     <div class="inputContainer">
                         <h3>Other resolutions for devices and users</h3>
-                        <div class="fieldDescription">A device's own setting wins over the user's. Jellyferry adds one release for every resolution used here, if there is one, so each title takes more room in your Real-Debrid account. Apps then play the matching version first.</div>
+                        <div class="fieldDescription">A device's own setting wins over the user's. Jellyferry adds one release for every resolution used here, if there is one, so each title takes more room in your debrid account. Apps then play the matching version first.</div>
                         <div id="ResolutionRules"></div>
                         <button is="emby-button" type="button" id="AddRule" class="raised emby-button"><span>Add a device or user</span></button>
                     </div>
                     <div class="inputContainer">
                         <h3>Who can add titles</h3>
-                        <div class="fieldDescription">Administrators always can. Others you choose here get an "Add titles" button next to the search in Jellyfin's web client. They can search, add releases to your Real-Debrid account and see what they added themselves. They never see your API key or your sources. Leave the number empty for no limit. Real-Debrid accounts are meant for one person, so check its terms before you share yours.</div>
+                        <div class="fieldDescription">Administrators always can. Others you choose here get an "Add titles" button next to the search in Jellyfin's web client. They can search, add releases to your debrid account and see what they added themselves. They never see your API key or your sources. Leave the number empty for no limit. Debrid accounts are usually meant for one person, so check the terms before you share yours.</div>
                         <div id="AccessRules"></div>
                         <button is="emby-button" type="button" id="AddPerson" class="raised emby-button"><span>Add a user</span></button>
                     </div>
@@ -90,7 +85,7 @@
                         <div class="fieldDescription checkboxFieldDescription">For administrators, in the web client and the apps that use it: in the menu of a title and in the player's settings menu. Reload the page after changing this.</div>
                     </div>
                     <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label"><input id="ShowCloud" type="checkbox" is="emby-checkbox" /><span>Show a cloud on titles that stream from Real-Debrid</span></label>
+                        <label class="emby-checkbox-label"><input id="ShowCloud" type="checkbox" is="emby-checkbox" /><span>Show a cloud on titles that stream from a debrid service</span></label>
                         <div class="fieldDescription checkboxFieldDescription">It is drawn on posters and episode pictures in every app. Your artwork files stay as they are.</div>
                     </div>
                     <div class="inputContainer">
@@ -117,7 +112,6 @@
             (function () {
                 var pluginId = '47844dce-eb19-4a07-9506-778f3e18094b';
                 var page = document.querySelector('#JellyferryConfigPage');
-                var input = page.querySelector('#RealDebridApiKey');
                 var sources = page.querySelector('#ReleaseSources');
                 var connections = page.querySelector('#MaxConnections');
 
@@ -228,7 +222,6 @@
                         }));
                     });
                     loadOwners().then(function () { return ApiClient.getPluginConfiguration(pluginId); }).then(function (config) {
-                        input.value = config.RealDebridApiKey;
                         sources.value = (config.ReleaseSources || []).join('\n');
                         page.querySelector('#ShowCloud').checked = config.ShowCloud;
                         page.querySelector('#ShowChangeSource').checked = config.ShowChangeSource;
@@ -248,7 +241,6 @@
                     e.preventDefault();
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        config.RealDebridApiKey = input.value.trim();
                         config.ReleaseSources = sources.value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
                         config.ShowCloud = page.querySelector('#ShowCloud').checked;
                         config.ShowChangeSource = page.querySelector('#ShowChangeSource').checked;

@@ -22,7 +22,7 @@ public sealed class LibrarySync
     private const int MaxFailuresInARow = 5;
     private const int SaveInterval = 50;
 
-    private readonly IDebridProvider _provider;
+    private readonly IReadOnlyList<IDebridProvider> _providers;
     private readonly LibraryFolder _folder;
     private readonly string _statePath;
     private readonly Func<string, string> _createContent;
@@ -39,7 +39,7 @@ public sealed class LibrarySync
     /// <summary>
     /// Initializes a new instance of the <see cref="LibrarySync"/> class.
     /// </summary>
-    /// <param name="provider">The debrid provider.</param>
+    /// <param name="providers">The debrid accounts, the preferred one first.</param>
     /// <param name="folder">The managed folder.</param>
     /// <param name="statePath">The file that remembers the torrents.</param>
     /// <param name="createContent">Builds the .strm contents for a file ID.</param>
@@ -53,7 +53,7 @@ public sealed class LibrarySync
     /// <param name="removalDelay">How long a torrent must be missing. Syncs can follow each other within seconds.</param>
     /// <param name="time">The clock.</param>
     public LibrarySync(
-        IDebridProvider provider,
+        IReadOnlyList<IDebridProvider> providers,
         LibraryFolder folder,
         string statePath,
         Func<string, string> createContent,
@@ -67,7 +67,7 @@ public sealed class LibrarySync
         TimeSpan removalDelay = default,
         TimeProvider? time = null)
     {
-        _provider = provider;
+        _providers = providers;
         _folder = folder;
         _statePath = statePath;
         _createContent = createContent;
@@ -104,18 +104,13 @@ public sealed class LibrarySync
             }
         }
 
-        var listed = await _provider.ListTorrentsAsync(cancellationToken).ConfigureAwait(false);
-        if (listed.Count == 0 && records.Count > 0)
-        {
-            throw new DebridException("The debrid service returned an empty list, so the library was left as it is.");
-        }
-
-        UpdateRecords(records, listed);
-        await ReadNewTorrentsAsync(records, progress, cancellationToken).ConfigureAwait(false);
+        var (listed, problems) = await ListAsync(records, cancellationToken).ConfigureAwait(false);
+        UpdateRecords(records, listed, problems);
+        await ReadNewTorrentsAsync(records, problems, progress, cancellationToken).ConfigureAwait(false);
         SaveState(records);
-        var files = MatchFiles(records);
+        var (files, pickedFiles) = MergeAccounts(MatchFiles(records), records);
         var works = _fixer?.Arrange(files, onDisk.Keys) ?? LibraryPlan.Group(files.Where(f => f.Match is not null).Select(f => (f.File, f.Match!)), onDisk.Keys);
-        var picked = works.Where(w => w.Files.Any(f => FileId.TryParse(f.File.Id, out var id, out _) && _picks.ContainsKey(id))).Select(w => w.Title).ToHashSet();
+        var picked = works.Where(w => w.Files.Any(f => pickedFiles.Contains(f.File.Id))).Select(w => w.Title).ToHashSet();
         if (_sorter is not null)
         {
             await _sorter.PrepareAsync(works.Where(w => _sorter.IsShown(w.Title, picked.Contains(w.Title), _onlyPicked)).ToList(), _activeFolders, cancellationToken).ConfigureAwait(false);
@@ -130,18 +125,81 @@ public sealed class LibrarySync
             onDisk,
             works.Where(w => !hidden.Contains(w.Title)).ToList(),
             folders,
-            files.Where(f => !recognised.Contains(f.File.Id)).Select(f => f.File.Path).ToList()) with { Hidden = hidden.Count };
+            files.Where(f => !recognised.Contains(f.File.Id)).Select(f => f.File.Path).ToList()) with { Hidden = hidden.Count, Problems = problems.Values.ToList() };
         _sorter?.SetLibrary(folders, hidden, picked);
         return result;
     }
 
-    private void UpdateRecords(Dictionary<string, TorrentRecord> records, IReadOnlyList<DebridTorrent> listed)
+    /// <summary>
+    /// Lists the torrents of every account. One that fails does not hold up the others, but all of them failing stops the sync.
+    /// </summary>
+    private async Task<(List<DebridTorrent> Torrents, Dictionary<DebridService, string> Problems)> ListAsync(Dictionary<string, TorrentRecord> records, CancellationToken cancellationToken)
+    {
+        var torrents = new List<DebridTorrent>();
+        var problems = new Dictionary<DebridService, string>();
+        foreach (var provider in _providers)
+        {
+            try
+            {
+                var listed = await provider.ListTorrentsAsync(cancellationToken).ConfigureAwait(false);
+                if (listed.Count == 0 && records.Keys.Any(id => DebridService.Of(id) == provider.Service))
+                {
+                    throw new DebridException(provider.Service.Name + " returned an empty list.");
+                }
+
+                torrents.AddRange(listed);
+            }
+            catch (DebridException ex) when (_providers.Count > 1)
+            {
+                problems[provider.Service] = ex.Message;
+                _logger.LogWarning("Could not list {Service}, so its titles stay as they are: {Reason}", provider.Service.Name, ex.Message);
+            }
+        }
+
+        return problems.Count == _providers.Count ? throw new DebridException(string.Join(' ', problems.Values)) : (torrents, problems);
+    }
+
+    /// <summary>
+    /// Keeps one of the copies that different accounts have of the same file. The others are there for when it fails.
+    /// </summary>
+    private (List<ArrangedFile> Files, HashSet<string> Picked) MergeAccounts(List<ArrangedFile> files, Dictionary<string, TorrentRecord> records)
+    {
+        var order = _providers.Select((p, i) => (p.Service, i)).ToDictionary(p => p.Service, p => p.i);
+        var picked = files.Where(f => _picks.ContainsKey(GetTorrentId(f))).Select(f => f.File.Id).ToHashSet(StringComparer.Ordinal);
+        var merged = files.GroupBy(f => f.File.GetCopyKey(), StringComparer.OrdinalIgnoreCase).SelectMany(copies =>
+        {
+            var byService = copies.GroupBy(f => DebridService.Of(f.File.Id)).ToList();
+            if (byService.Count < 2)
+            {
+                return copies.ToList();
+            }
+
+            // A torrent that has just gone from its account gives way at once.
+            var first = byService.OrderBy(s => s.Min(f => records[GetTorrentId(f)].MissedSyncs)).ThenBy(s => order.GetValueOrDefault(s.Key, int.MaxValue)).First();
+            if (copies.FirstOrDefault(f => picked.Contains(f.File.Id)) is not { } choice)
+            {
+                return first.ToList();
+            }
+
+            // What a user chose for a copy counts for the one that is kept.
+            return first.Select(f =>
+            {
+                var isPicked = !picked.Add(f.File.Id);
+                return isPicked ? f : f with { Match = choice.Match, IsChosen = choice.IsChosen };
+            }).ToList();
+        }).ToList();
+        return (merged, picked);
+
+        static string GetTorrentId(ArrangedFile file) => FileId.TryParse(file.File.Id, out var id, out _) ? id : string.Empty;
+    }
+
+    private void UpdateRecords(Dictionary<string, TorrentRecord> records, IReadOnlyList<DebridTorrent> listed, Dictionary<DebridService, string> problems)
     {
         var current = listed.DistinctBy(t => t.Id).ToDictionary(t => t.Id, StringComparer.Ordinal);
         var now = _time.GetUtcNow();
         foreach (var (id, record) in records.ToList())
         {
-            if (!current.ContainsKey(id))
+            if (!current.ContainsKey(id) && !problems.ContainsKey(DebridService.Of(id)))
             {
                 records[id] = record with { MissedSyncs = record.MissedSyncs + 1, MissedSince = record.MissedSince ?? now };
                 if (records[id].MissedSyncs >= MissedSyncsBeforeRemoval && now - records[id].MissedSince >= _removalDelay)
@@ -153,14 +211,14 @@ public sealed class LibrarySync
 
         foreach (var (id, torrent) in current)
         {
-            records[id] = new TorrentRecord(torrent.Name, records.GetValueOrDefault(id)?.Files, 0);
+            records[id] = new TorrentRecord(torrent.Name, torrent.Files ?? records.GetValueOrDefault(id)?.Files, 0);
         }
     }
 
-    private async Task ReadNewTorrentsAsync(Dictionary<string, TorrentRecord> records, IProgress<double> progress, CancellationToken cancellationToken)
+    private async Task ReadNewTorrentsAsync(Dictionary<string, TorrentRecord> records, Dictionary<DebridService, string> problems, IProgress<double> progress, CancellationToken cancellationToken)
     {
         // A finished torrent never changes, so its files are read only once.
-        var unread = records.Where(r => r.Value is { Files: null, MissedSyncs: 0 }).Select(r => r.Key).ToList();
+        var unread = records.Where(r => r.Value is { Files: null, MissedSyncs: 0 } && !problems.ContainsKey(DebridService.Of(r.Key))).Select(r => r.Key).ToList();
         var failures = 0;
         for (var i = 0; i < unread.Count && failures < MaxFailuresInARow; i++)
         {
@@ -172,7 +230,7 @@ public sealed class LibrarySync
             var id = unread[i];
             try
             {
-                records[id] = records[id] with { Files = await _provider.ListFilesAsync(id, cancellationToken).ConfigureAwait(false) };
+                records[id] = records[id] with { Files = await _providers.First(p => p.Service == DebridService.Of(id)).ListFilesAsync(id, cancellationToken).ConfigureAwait(false) };
                 failures = 0;
             }
             catch (DebridException ex) when (ex.IsUnplayable)

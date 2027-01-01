@@ -50,7 +50,7 @@ public sealed class AccessTests : IAsyncLifetime
         _fake = new FakeDebridServer(media, "test-key", "http://127.0.0.1:0");
         await _fake.StartAsync();
         _sources.Add(_fake.ApiUrl.GetLeftPart(UriPartial.Authority) + "/addon/manifest.json");
-        _provider = new RealDebridProvider(new HttpClient(), () => new RealDebridOptions("test-key", _fake.ApiUrl, true));
+        _provider = new RealDebridProvider(new HttpClient(), () => new DebridOptions("test-key", _fake.ApiUrl, true));
         _search = new ReleaseSearch(new HttpClient(), () => _sources, TimeProvider.System);
         _catalog = new CinemetaCatalog(new HttpClient(new CatalogHandler()), new Uri("https://catalog.test/"));
         _sorter = new TitleSorter(_catalog, Path.Combine(_folder, "titles.json"), TimeSpan.Zero, _time, NullLogger.Instance);

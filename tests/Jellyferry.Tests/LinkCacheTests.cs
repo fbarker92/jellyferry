@@ -80,6 +80,8 @@ public class LinkCacheTests
 
     private sealed class StubProvider : IDebridProvider
     {
+        public DebridService Service => DebridService.RealDebrid;
+
         private int _calls;
 
         public int Calls => _calls;

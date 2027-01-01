@@ -5,17 +5,21 @@ stream through your Jellyfin server. The debrid service sees only the server, an
 receive an API key or a direct link.
 
 **Status: early development.** Playback and library sync work. You can browse for
-titles, hide them and fix wrong matches as an administrator, and a status page helps with setup. Testing with real Real-Debrid accounts has been limited.
+titles, hide them and fix wrong matches as an administrator, and a status page helps with setup. It works with
+Real-Debrid, TorBox, AllDebrid and Premiumize. Testing with a real Real-Debrid account has been limited, and the other
+three have only been tested against a fake server built from their documentation.
 
 ## Before you use it
 
 - All video passes through your server, so it uses your bandwidth twice: down and up.
 - Real-Debrid's terms say an account is for personal use by its holder only. Streaming to other
-  people may count as account sharing, even though it all comes from one IP address.
+  people may count as account sharing, even though it all comes from one IP address. Check the terms of other
+  services too.
+- AllDebrid does not serve the addresses of data centres and VPNs, so it may not work on a rented server.
 
 ## Install
 
-You need Jellyfin 12.4 or later and a premium Real-Debrid account. Try it on a server you can afford to
+You need Jellyfin 12.4 or later and a paid account at Real-Debrid, TorBox, AllDebrid or Premiumize. Try it on a server you can afford to
 restart.
 
 1. In Jellyfin, open **Dashboard > Plugins** and add this plugin repository:
@@ -23,7 +27,7 @@ restart.
    https://raw.githubusercontent.com/fbarker92/jellyferry/main/manifest.json
    ```
 2. Install **Jellyferry** from the plugin list, then restart Jellyfin.
-3. Open **Dashboard > Jellyferry status** and follow the steps there: enter your Real-Debrid API key, create a library
+3. Open **Dashboard > Jellyferry status** and follow the steps there: choose your debrid service and enter its API key, create a library
    for movies and one for shows, and let it sync. The titles then appear in Jellyfin.
 
 To use libraries you already have, add Jellyferry's `Movies` and `Shows` folders to them under **Dashboard > Libraries**
@@ -34,21 +38,37 @@ yourself. The two anime folders are optional, see below. Sync runs every hour an
 
 **Dashboard > Jellyferry status** shows, to administrators only:
 
-- whether Real-Debrid accepts your key, and until when the account is premium
+- whether each debrid service accepts your key, and until when the account is premium
 - whether the last sync finished, and why not
 - whether each of your release sources answers. The test searches for one old film in the public domain
-- what is playing from Real-Debrid, for whom, and how fast
+- what is playing, from which service, for whom, and how fast
 - Jellyferry's own messages since Jellyfin started
 
 **Copy for a bug report** copies the state and the messages. API keys, addresses and links are taken out, but names of
 files and folders are not, so read it before you share it. Do not share Jellyfin's own log: it holds signed links.
 
+## Use several accounts
+
+You can set up one account for each service on the status page. The one you choose with **Use first** plays your videos
+and receives new titles.
+
+- **The same file in two accounts** is one version in Jellyfin. If the first service fails, even in the middle of a
+  video, the stream goes on from the other one. After five minutes, Jellyferry tries the first one again. Files count
+  as the same if their name and exact size match. What only one account has cannot be replaced by another.
+- **New titles** go to the next account when the first is down, or has reached a limit. A release that a service
+  refuses is not sent to another one.
+- **If one service cannot be read**, its titles stay as they are, and the others still sync.
+- **If you remove an account**, the titles that only it had leave your library after two syncs. Nothing is deleted at
+  the service.
+
+Premiumize keeps files without their torrents, so each folder or file at the top of your cloud counts as one release.
+
 ## How sync works
 
-- The first sync asks Real-Debrid about each torrent once, about two per second. Later syncs only ask
-  about new ones.
+- The first sync asks Real-Debrid and AllDebrid about each torrent once, about two per second. Later syncs only ask
+  about new ones. TorBox and Premiumize send everything in one list.
 - Several versions of a movie or episode become one title with a version picker.
-- A title is removed only after two complete syncs in a row, at least 15 minutes apart, without its torrent. If Real-Debrid is down or
+- A title is removed only after two complete syncs in a row, at least 15 minutes apart, without its torrent. If the service is down or
   sends an incomplete list, nothing is removed.
 - Titles come from the release names. You can correct wrong ones, see below.
 - Jellyfin reads a video's details the first time someone plays it, so that first start is slower.
@@ -59,9 +79,9 @@ files and folders are not, so read it before you share it. Do not share Jellyfin
 
 **Dashboard > Jellyferry** lists popular movies and shows and lets you search. Pick a title and press
 **Add**. Jellyferry takes the release with the most seeders in your default resolution and adds it to your
-Real-Debrid account. If there is none, it takes the next lower resolution. If Real-Debrid refuses a release or
+debrid account. If there is none, it takes the next lower resolution. If the service refuses a release or
 cannot fetch it, the next one follows, up to five. Cinema recordings and 3D are left out. The title appears in
-your library once Real-Debrid has it. To pick one yourself, press **Choose a release**.
+your library once the service has it. To pick one yourself, press **Choose a release**.
 
 If you set a **Preferred language** in the settings, **Add** takes releases in other languages only when there is
 nothing else. It goes by the release name, so it can be wrong. When a video has several audio tracks, Jellyfin picks
@@ -91,7 +111,7 @@ Jellyfin's web client. It may take a reload to appear. Native apps have no such 
 - The catalogue is not filtered by Jellyfin's parental controls or library access. Keep that in mind before you choose
   a child's account.
 
-Real-Debrid accounts are meant for one person. Check its terms before you share yours.
+Debrid accounts are usually meant for one person. Check the terms before you share yours.
 
 ## Choose what is shown
 
@@ -116,14 +136,14 @@ Jellyfin.
 
 The settings hold one default resolution, and you can set another for a device or a user. A device's setting wins
 over the user's. **Add** then adds one release for each resolution in use, and every device plays its own version
-first. More resolutions mean more torrents in your Real-Debrid account. Titles you added before keep the versions
+first. More resolutions mean more torrents in your debrid account. Titles you added before keep the versions
 they have, and if a title is also there as an ordinary file, its order stays as Jellyfin has it.
 
 ## Change the source
 
 If a release is bad, open the menu of the movie, episode or season and choose **Change source**. While a video
 plays, the same entry is in the player's settings menu (the gear). You can switch to another version in your
-library, or use a new release: the video goes on while Real-Debrid fetches it, then changes over at the same spot.
+library, or use a new release: the video goes on while the service fetches it, then changes over at the same spot.
 A release you choose this way plays first from then on, among those of the same resolution. The old one stays.
 
 This works for administrators in Jellyfin's web client and in apps that are built on it. Native apps, such as the one for
@@ -150,7 +170,7 @@ browse page. Your choice always wins, and applies to all episodes and versions o
 
 ## The cloud on posters
 
-Titles that stream from Real-Debrid get a small cloud in the bottom left corner of their posters and episode
+Titles that stream from a debrid service get a small cloud in the bottom left corner of their posters and episode
 pictures. Your server draws it as it sends the picture, so your artwork files stay as they are. A title that you
 also own as a file shows the cloud only if the streamed version is its main one. You can turn the cloud off in
 the settings.
@@ -169,9 +189,9 @@ public, so do this only on a network you trust.
 
 | Folder | Contents |
 |---|---|
-| `src/Jellyferry.Core` | Real-Debrid provider, library sync, browsing, URL signing and relay. No Jellyfin code. |
+| `src/Jellyferry.Core` | Debrid providers, library sync, browsing, URL signing and relay. No Jellyfin code. |
 | `src/Jellyfin.Plugin.Jellyferry` | The thin Jellyfin layer: settings, sync task, endpoints, and hiding the relay from clients. |
-| `tests/Jellyferry.FakeDebrid` | Fake Real-Debrid server for tests and local use. |
+| `tests/Jellyferry.FakeDebrid` | Fake debrid server, with the APIs of all four services, for tests and local use. |
 
 ## Licence
 

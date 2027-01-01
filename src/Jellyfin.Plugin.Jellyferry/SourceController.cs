@@ -132,7 +132,7 @@ public class SourceController : ControllerBase
 
     private ReleaseQuery CreateQuery(Guid itemId)
     {
-        var item = FindItem(itemId) ?? throw new BrowseException("This title does not stream from Real-Debrid.");
+        var item = FindItem(itemId) ?? throw new BrowseException("This title does not stream from a debrid service.");
         var (series, season, episode) = item switch
         {
             Episode e => (e.Series, e.ParentIndexNumber, e.IndexNumber),

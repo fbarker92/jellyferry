@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Jellyferry.Core;
 using MediaBrowser.Model.Plugins;
 
@@ -10,9 +12,15 @@ namespace Jellyfin.Plugin.Jellyferry.Configuration;
 public class PluginConfiguration : BasePluginConfiguration
 {
     /// <summary>
-    /// Gets or sets the Real-Debrid API key.
+    /// Gets or sets the Real-Debrid API key as versions before 0.11 saved it. <see cref="MoveOldKey"/> empties it.
     /// </summary>
     public string RealDebridApiKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the debrid accounts, the preferred one first. There is at most one for each service.
+    /// </summary>
+    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Jellyfin saves the settings as XML.")]
+    public AccountSettings[] Accounts { get; set; } = [];
 
     /// <summary>
     /// Gets or sets the addresses of the connected release sources. They can hold keys.
@@ -61,4 +69,41 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the most connections open to the debrid service at once. Read when Jellyfin starts.
     /// </summary>
     public int MaxConnections { get; set; } = RelayOptions.DefaultMaxConnections;
+
+    /// <summary>
+    /// Lists the accounts that can be used.
+    /// </summary>
+    /// <returns>The services with their keys, the preferred one first.</returns>
+    public IReadOnlyList<(DebridService Service, string ApiKey)> ListAccounts()
+        => Accounts.Where(a => !string.IsNullOrWhiteSpace(a.ApiKey))
+            .Select(a => (Service: DebridService.All.FirstOrDefault(s => s.Key == a.Service), a.ApiKey))
+            .Where(a => a.Service is not null)
+            .Select(a => (a.Service!, a.ApiKey.Trim()))
+            .DistinctBy(a => a.Item1)
+            .ToList();
+
+    /// <summary>
+    /// Turns the key from an older version into an account.
+    /// </summary>
+    /// <returns>Whether there was one.</returns>
+    public bool MoveOldKey()
+    {
+        if (string.IsNullOrWhiteSpace(RealDebridApiKey))
+        {
+            return false;
+        }
+
+        var key = DebridService.RealDebrid.Key;
+        if (Accounts.FirstOrDefault(a => a.Service == key) is { } account)
+        {
+            account.ApiKey = RealDebridApiKey;
+        }
+        else
+        {
+            Accounts = [new AccountSettings { Service = key, ApiKey = RealDebridApiKey }, .. Accounts];
+        }
+
+        RealDebridApiKey = string.Empty;
+        return true;
+    }
 }

@@ -102,7 +102,7 @@
                 </div>
                 <details class="jf-library" hidden>
                     <summary>Your titles</summary>
-                    <p class="jf-dim">Everything in your Real-Debrid account. Hiding or moving a title covers all its episodes and versions. Nothing is deleted from the account.</p>
+                    <p class="jf-dim">Everything in your debrid accounts. Hiding or moving a title covers all its episodes and versions. Nothing is deleted from the account.</p>
                     <p class="jf-dim jf-mode"></p>
                     <div class="jf-row jf-unknown" hidden>
                         <div class="jf-unknown-text"></div>
@@ -588,7 +588,7 @@
                     switch (added.State) {
                         case 'Ready': case 2: return 'Ready. It appears in your library in a moment, usually within a minute.';
                         case 'Failed': case 3: return added.Problem;
-                        default: return added.Percent > 0 ? 'Real-Debrid is fetching it: ' + Math.round(added.Percent) + '%' : 'Waiting for Real-Debrid';
+                        default: return added.Percent > 0 ? 'Being fetched: ' + Math.round(added.Percent) + '%' : 'Waiting for your debrid service';
                     }
                 }
 

@@ -17,7 +17,7 @@ namespace Jellyferry.Core;
 /// <summary>
 /// Reads a Real-Debrid account through its REST API.
 /// </summary>
-public sealed class RealDebridProvider : IDebridProvider, IDebridAdder, IDisposable
+public sealed class RealDebridProvider : IDebridAccount, IDisposable
 {
     private const int PageSize = 1000;
 
@@ -31,7 +31,7 @@ public sealed class RealDebridProvider : IDebridProvider, IDebridAdder, IDisposa
     private static readonly string[] _failedStates = ["magnet_error", "error", "virus", "dead"];
 
     private readonly HttpClient _httpClient;
-    private readonly Func<RealDebridOptions> _options;
+    private readonly Func<DebridOptions> _options;
     private readonly SlidingWindowRateLimiter _rateLimiter = new(new SlidingWindowRateLimiterOptions
     {
         PermitLimit = RequestsPerMinute,
@@ -45,11 +45,14 @@ public sealed class RealDebridProvider : IDebridProvider, IDebridAdder, IDisposa
     /// </summary>
     /// <param name="httpClient">The HTTP client for API calls.</param>
     /// <param name="options">Reads the current settings.</param>
-    public RealDebridProvider(HttpClient httpClient, Func<RealDebridOptions> options)
+    public RealDebridProvider(HttpClient httpClient, Func<DebridOptions> options)
     {
         _httpClient = httpClient;
         _options = options;
     }
+
+    /// <inheritdoc />
+    public DebridService Service => DebridService.RealDebrid;
 
     /// <inheritdoc />
     public async Task<DebridAccount> CheckAccountAsync(CancellationToken cancellationToken)
@@ -154,8 +157,8 @@ public sealed class RealDebridProvider : IDebridProvider, IDebridAdder, IDisposa
         }
 
         var files = await GetSelectedFilesAsync(torrentId, cancellationToken).ConfigureAwait(false);
-        var hosterLink = files.Where(f => f.File.Id == index).Select(f => f.Link).FirstOrDefault()
-            ?? throw new DebridException("The file is no longer in the Real-Debrid account.");
+        var hosterLink = files.Where(f => f.File.Id.ToString(CultureInfo.InvariantCulture) == index).Select(f => f.Link).FirstOrDefault()
+            ?? throw new DebridException("The file is no longer in the Real-Debrid account.") { IsMissing = true };
 
         using var form = new FormUrlEncodedContent([new("link", hosterLink)]);
         var result = await SendAsync<UnrestrictDto>(HttpMethod.Post, "unrestrict/link", form, cancellationToken).ConfigureAwait(false);
@@ -245,12 +248,16 @@ public sealed class RealDebridProvider : IDebridProvider, IDebridAdder, IDisposa
         {
             throw new DebridException("Real-Debrid could not be reached or sent an invalid reply.", ex) { IsTransient = true };
         }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new DebridException("Real-Debrid took too long to answer.", ex) { IsTransient = true };
+        }
     }
 
     // The codes a user can do something about.
     private static string? Explain(int? code) => code switch
     {
-        8 => "Real-Debrid does not accept the API key. Check it in Jellyferry's settings.",
+        8 => "Real-Debrid does not accept the API key. Check it on Jellyferry's status page.",
         9 or 20 => "The Real-Debrid account does not allow this. Check that it is still premium.",
         21 => "Real-Debrid has too many active downloads. Try again when some have finished.",
         23 or 36 => "The Real-Debrid account has reached its traffic limit.",

@@ -53,7 +53,7 @@ public sealed class TitleFixer
         }
 
         var arranged = files
-            .Select(f => fixes.Files.TryGetValue(GetKey(f.File), out var fix) ? f with { Match = Correct(f, fix), IsChosen = true, Origin = null } : f)
+            .Select(f => fixes.Files.TryGetValue(f.File.GetCopyKey(), out var fix) ? f with { Match = Correct(f, fix), IsChosen = true, Origin = null } : f)
             .ToList();
 
         // Titles are corrected as the user saw them: after names with and without a year were put together.
@@ -94,7 +94,7 @@ public sealed class TitleFixer
         lock (_lock)
         {
             return FindFiles(title)
-                .DistinctBy(f => GetKey(f.File))
+                .DistinctBy(f => f.File.GetCopyKey())
                 .OrderBy(f => f.Match?.Season)
                 .ThenBy(f => f.Match?.Episode)
                 .ThenBy(f => f.File.Path, StringComparer.OrdinalIgnoreCase)
@@ -127,7 +127,7 @@ public sealed class TitleFixer
         lock (_lock)
         {
             var fixes = Load();
-            return _files.Where(f => _titles.ContainsKey(f.File.Id) && (f.Fix is not null || fixes.Files.ContainsKey(GetKey(f.File)))).Select(f => _titles[f.File.Id]).ToHashSet();
+            return _files.Where(f => _titles.ContainsKey(f.File.Id) && (f.Fix is not null || fixes.Files.ContainsKey(f.File.GetCopyKey()))).Select(f => _titles[f.File.Id]).ToHashSet();
         }
     }
 
@@ -144,14 +144,14 @@ public sealed class TitleFixer
         ArgumentNullException.ThrowIfNull(numbers);
         lock (_lock)
         {
-            var files = FindFiles(title).ToLookup(f => GetKey(f.File), StringComparer.Ordinal);
+            var files = FindFiles(title).ToLookup(f => f.File.GetCopyKey(), StringComparer.Ordinal);
             var byId = files.SelectMany(g => g).ToDictionary(f => f.File.Id, StringComparer.Ordinal);
             if (numbers.Count == 0 || numbers.Any(n => !byId.ContainsKey(n.Id)))
             {
                 return (false, false);
             }
 
-            var selected = numbers.GroupBy(n => GetKey(byId[n.Id].File), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            var selected = numbers.GroupBy(n => byId[n.Id].File.GetCopyKey(), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             var isWhole = title is not null && selected.Count == files.Count;
             var isRenamed = isWhole && title!.IsShow == target.IsShow;
             var fixes = Load();
@@ -198,7 +198,7 @@ public sealed class TitleFixer
             var count = 0;
             foreach (var file in FindFiles(title))
             {
-                count += fixes.Files.Remove(GetKey(file.File)) ? 1 : 0;
+                count += fixes.Files.Remove(file.File.GetCopyKey()) ? 1 : 0;
                 count += file.Origin is null ? 0 : Forget(fixes, file.Origin, file.Fix);
             }
 
@@ -238,8 +238,6 @@ public sealed class TitleFixer
 
     private static bool IsSameName(LibraryTitle a, LibraryTitle b)
         => a.IsShow == b.IsShow && LibraryPlan.Normalize(a.Name) == LibraryPlan.Normalize(b.Name);
-
-    private static string GetKey(DebridFile file) => FormattableString.Invariant($"{file.Size}/{file.Path[(file.Path.LastIndexOf('/') + 1)..]}");
 
     private IEnumerable<ArrangedFile> FindFiles(LibraryTitle? title)
         => title is null ? _files.Where(f => f.Match is null) : _files.Where(f => _titles.GetValueOrDefault(f.File.Id) == title);

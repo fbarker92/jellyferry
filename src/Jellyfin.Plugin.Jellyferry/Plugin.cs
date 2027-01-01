@@ -22,6 +22,10 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         : base(applicationPaths, xmlSerializer)
     {
         Instance = this;
+        if (Configuration.MoveOldKey())
+        {
+            SaveConfiguration();
+        }
     }
 
     /// <summary>
@@ -37,6 +41,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     /// <inheritdoc />
     public override Guid Id => Guid.Parse("47844dce-eb19-4a07-9506-778f3e18094b");
+
+    /// <inheritdoc />
+    public override void UpdateConfiguration(BasePluginConfiguration configuration)
+    {
+        // A settings page that was open during the update still sends the key the old way.
+        (configuration as PluginConfiguration)?.MoveOldKey();
+        base.UpdateConfiguration(configuration);
+    }
 
     /// <inheritdoc />
     public IEnumerable<PluginPageInfo> GetPages() =>

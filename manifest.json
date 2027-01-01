@@ -3,10 +3,18 @@
     "guid": "47844dce-eb19-4a07-9506-778f3e18094b",
     "name": "Jellyferry",
     "overview": "Streams your debrid library through your Jellyfin server",
-    "description": "Turns your Real-Debrid account into Jellyfin movie and show libraries, and plays everything through the Jellyfin server, so clients never receive an API key or a direct link. Early development.",
+    "description": "Turns your account at Real-Debrid, TorBox, AllDebrid or Premiumize into Jellyfin movie and show libraries, and plays everything through the Jellyfin server, so clients never receive an API key or a direct link. Early development.",
     "owner": "fbarker92",
     "category": "General",
     "versions": [
+      {
+        "version": "0.11.0.0",
+        "changelog": "Adds TorBox, AllDebrid and Premiumize next to Real-Debrid, and several accounts at once: if one fails, even during a video, the stream goes on from another that has the same file. Your key moves over by itself. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.11.0/jellyferry_0.11.0.0.zip",
+        "checksum": "1138f3c978d32d305f3a0e36997ee294",
+        "timestamp": "2027-01-01T17:37:56Z"
+      },
       {
         "version": "0.10.0.0",
         "changelog": "New Jellyferry status page: guided setup, tests for the account and sources, sync status, what is playing, and messages without keys or links. Library folders now exist before the first sync. Tested only against a fake debrid server.",

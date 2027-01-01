@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Mime;
 using System.Threading;
@@ -24,7 +25,7 @@ public class RelayController : ControllerBase
     /// </summary>
     internal const string StreamPath = "/Jellyferry/Stream/";
 
-    private readonly IDebridProvider _provider;
+    private readonly DebridAccounts _accounts;
     private readonly StreamRelay _relay;
     private readonly UrlSigner _signer;
     private readonly RelayUrls _urls;
@@ -32,13 +33,13 @@ public class RelayController : ControllerBase
     /// <summary>
     /// Initializes a new instance of the <see cref="RelayController"/> class.
     /// </summary>
-    /// <param name="provider">The debrid provider.</param>
+    /// <param name="accounts">The debrid accounts.</param>
     /// <param name="relay">The relay.</param>
     /// <param name="signer">The URL signer.</param>
     /// <param name="urls">Builds the relay URLs.</param>
-    public RelayController(IDebridProvider provider, StreamRelay relay, UrlSigner signer, RelayUrls urls)
+    public RelayController(DebridAccounts accounts, StreamRelay relay, UrlSigner signer, RelayUrls urls)
     {
-        _provider = provider;
+        _accounts = accounts;
         _relay = relay;
         _signer = signer;
         _urls = urls;
@@ -83,14 +84,18 @@ public class RelayController : ControllerBase
     }
 
     /// <summary>
-    /// Lists the torrents in the account.
+    /// Lists the torrents in the accounts.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The torrents.</returns>
     [HttpGet("Torrents")]
     [Authorize(Policy = Policies.RequiresElevation)]
     public async Task<ActionResult<IReadOnlyList<DebridTorrent>>> GetTorrents(CancellationToken cancellationToken)
-        => await RunAsync(() => _provider.ListTorrentsAsync(cancellationToken)).ConfigureAwait(false);
+        => await RunAsync<IReadOnlyList<DebridTorrent>>(async () =>
+        {
+            var lists = await Task.WhenAll(_accounts.Active.Select(a => a.ListTorrentsAsync(cancellationToken))).ConfigureAwait(false);
+            return lists.SelectMany(l => l).ToList();
+        }).ConfigureAwait(false);
 
     /// <summary>
     /// Lists the files of a torrent.
@@ -101,7 +106,7 @@ public class RelayController : ControllerBase
     [HttpGet("Torrents/{torrentId}/Files")]
     [Authorize(Policy = Policies.RequiresElevation)]
     public async Task<ActionResult<IReadOnlyList<DebridFile>>> GetFiles([FromRoute] string torrentId, CancellationToken cancellationToken)
-        => await RunAsync(() => _provider.ListFilesAsync(torrentId, cancellationToken)).ConfigureAwait(false);
+        => await RunAsync(() => _accounts.Get(torrentId).ListFilesAsync(torrentId, cancellationToken)).ConfigureAwait(false);
 
     /// <summary>
     /// Gets the text to put in a .strm file.

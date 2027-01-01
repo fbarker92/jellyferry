@@ -271,7 +271,7 @@ public sealed class TitleFixerTests : IDisposable
     }
 
     private Task<SyncResult> SyncAsync() => new LibrarySync(
-        _account,
+        [_account],
         new LibraryFolder(Path.Combine(_root, "library")),
         Path.Combine(_root, "state", "torrents.json"),
         id => $"http://x/Jellyferry/Stream/{id}?sig=x",
@@ -299,6 +299,8 @@ public sealed class TitleFixerTests : IDisposable
 
     private sealed class Account : IDebridProvider
     {
+        public DebridService Service => DebridService.RealDebrid;
+
         private readonly Dictionary<string, (string Name, string[] Files)> _torrents = [];
 
         public bool IsDown { get; set; }

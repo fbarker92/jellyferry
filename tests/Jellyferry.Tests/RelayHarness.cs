@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -35,6 +36,13 @@ public sealed class RelayHarness : IAsyncDisposable
 
     public StreamRelay Relay => _relay;
 
+    public LinkCache Links { get; private set; } = null!;
+
+    /// <summary>A Real-Debrid and a TorBox account with the same files.</summary>
+    public DebridAccounts Accounts { get; private set; } = null!;
+
+    public Func<string, IReadOnlyList<string>> Copies { get; set; } = _ => [];
+
     public int LinkRequests => Fake.Requests.Count(r => r.Path == "/rest/1.0/unrestrict/link");
 
     public async Task StartAsync(RelayOptions? options = null)
@@ -43,12 +51,19 @@ public sealed class RelayHarness : IAsyncDisposable
         await System.IO.File.WriteAllBytesAsync(Path.Combine(_folder, "Movie (2020).mkv"), Content);
         Fake = new FakeDebridServer(_folder, Key, "http://127.0.0.1:0");
         await Fake.StartAsync();
-        Provider = new RealDebridProvider(new HttpClient(), () => new RealDebridOptions(ApiKey, Fake.ApiUrl, true));
+        Provider = new RealDebridProvider(new HttpClient(), () => new DebridOptions(ApiKey, Fake.ApiUrl, true));
+        var torBoxUrl = Fake.GetApiUrl("tb");
+        Accounts = new DebridAccounts(
+            [Provider, new TorBoxProvider(new HttpClient(), () => new DebridOptions(ApiKey, torBoxUrl, true))],
+            () => [DebridService.RealDebrid, DebridService.TorBox],
+            NullLogger.Instance);
+        Links = new LinkCache(Accounts, TimeProvider.System);
         _relay = new StreamRelay(
-            new LinkCache(Provider, TimeProvider.System),
+            Links,
             new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
             options ?? new RelayOptions(),
-            NullLogger<StreamRelay>.Instance);
+            NullLogger<StreamRelay>.Instance,
+            id => Copies(id));
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();

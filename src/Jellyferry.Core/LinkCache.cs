@@ -16,7 +16,7 @@ public sealed class LinkCache
     private static readonly TimeSpan _resolveTimeout = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-    private readonly IDebridProvider _provider;
+    private readonly ILinkResolver _provider;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -24,7 +24,7 @@ public sealed class LinkCache
     /// </summary>
     /// <param name="provider">The provider that resolves links.</param>
     /// <param name="timeProvider">The clock.</param>
-    public LinkCache(IDebridProvider provider, TimeProvider timeProvider)
+    public LinkCache(ILinkResolver provider, TimeProvider timeProvider)
     {
         _provider = provider;
         _timeProvider = timeProvider;

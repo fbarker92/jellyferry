@@ -142,7 +142,7 @@ public sealed class TitleSorterTests : IDisposable
 
     private async Task<(int Written, int Removed)> SyncAsync()
     {
-        var sync = new LibrarySync(_account, new LibraryFolder(Path.Combine(_root, "library")), Path.Combine(_root, "state", "torrents.json"), id => $"http://x/Jellyferry/Stream/{id}?sig=x", TimeSpan.Zero, NullLogger.Instance, null, _sorter, _active);
+        var sync = new LibrarySync([_account], new LibraryFolder(Path.Combine(_root, "library")), Path.Combine(_root, "state", "torrents.json"), id => $"http://x/Jellyferry/Stream/{id}?sig=x", TimeSpan.Zero, NullLogger.Instance, null, _sorter, _active);
         var result = await sync.RunAsync(new Progress<double>(), default);
         return (result.Written, result.Removed);
     }
@@ -155,6 +155,8 @@ public sealed class TitleSorterTests : IDisposable
 
     private sealed class Account : IDebridProvider
     {
+        public DebridService Service => DebridService.RealDebrid;
+
         private readonly List<string> _names = [];
 
         public void Add(params string[] names) => _names.AddRange(names);

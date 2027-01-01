@@ -7,7 +7,8 @@ namespace Jellyfin.Plugin.Jellyferry;
 /// </summary>
 /// <param name="Version">The plugin's version.</param>
 /// <param name="ServerVersion">Jellyfin's version.</param>
-/// <param name="HasKey">Whether an API key is set.</param>
+/// <param name="Accounts">The services that have an API key, the preferred one first.</param>
+/// <param name="Services">All services that can be set up.</param>
 /// <param name="Sources">The number of release sources.</param>
 /// <param name="Folders">The library folders.</param>
 /// <param name="Sync">How the sync is doing.</param>
@@ -17,7 +18,8 @@ namespace Jellyfin.Plugin.Jellyferry;
 public sealed record StatusInfo(
     string Version,
     string ServerVersion,
-    bool HasKey,
+    IReadOnlyList<string> Accounts,
+    IReadOnlyList<ServiceInfo> Services,
     int Sources,
     IReadOnlyList<LibraryFolderInfo> Folders,
     SyncInfo Sync,

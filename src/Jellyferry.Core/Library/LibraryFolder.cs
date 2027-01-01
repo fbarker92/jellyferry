@@ -109,6 +109,6 @@ public sealed partial class LibraryFolder
             : throw new InvalidOperationException("The path is outside the library folder.");
     }
 
-    [GeneratedRegex(@"/Jellyferry/Stream/([A-Za-z0-9-]+)\?sig=")]
+    [GeneratedRegex(@"/Jellyferry/Stream/([A-Za-z0-9_-]+)\?sig=")]
     private static partial Regex RelayUrl();
 }

@@ -43,7 +43,7 @@ public sealed class BrowseTests : IAsyncLifetime
         _fake = new FakeDebridServer(media, "test-key", "http://127.0.0.1:0");
         await _fake.StartAsync();
         _sources.Add(Root + "/addon/manifest.json");
-        _provider = new RealDebridProvider(new HttpClient(), () => new RealDebridOptions("test-key", _fake.ApiUrl, true));
+        _provider = new RealDebridProvider(new HttpClient(), () => new DebridOptions("test-key", _fake.ApiUrl, true));
         _search = new ReleaseSearch(new HttpClient(), () => _sources, _time);
         using var client = new HttpClient(new StubHandler(_ => "{}"));
         _sorter = new TitleSorter(new CinemetaCatalog(client, new Uri("https://catalog.test/")), Path.Combine(_folder, "titles.json"), TimeSpan.Zero, _time, NullLogger.Instance);
@@ -90,7 +90,7 @@ public sealed class BrowseTests : IAsyncLifetime
         Assert.Equal("2,3,4", _fake.Selections[pack.TorrentId]);
 
         var library = Path.Combine(_folder, "library");
-        var sync = new LibrarySync(_provider, new LibraryFolder(library), Path.Combine(_folder, "torrents.json"), id => $"http://x/Jellyferry/Stream/{id}?sig=x", TimeSpan.Zero, NullLogger.Instance, _adder.GetPicks());
+        var sync = new LibrarySync([_provider], new LibraryFolder(library), Path.Combine(_folder, "torrents.json"), id => $"http://x/Jellyferry/Stream/{id}?sig=x", TimeSpan.Zero, NullLogger.Instance, _adder.GetPicks());
         await sync.RunAsync(new Progress<double>(), default);
         Assert.Equal(3, Directory.GetFiles(Path.Combine(library, "Shows", "The Real Name (2001)", "Season 01")).Length);
     }
@@ -104,6 +104,32 @@ public sealed class BrowseTests : IAsyncLifetime
         await WaitAsync(both[0].TorrentId, TorrentState.Ready);
         Assert.Equal(both[0].TorrentId, (await AddAsync(await FindAsync(_movie), "1080p")).TorrentId);
         Assert.Equal(1, _fake.Requests.Count(r => r.Path.EndsWith("/addMagnet")));
+    }
+
+    [Theory]
+    [InlineData("tb")]
+    [InlineData("ad")]
+    [InlineData("pm")]
+    public async Task OtherServicesAddTheSameWay(string service)
+    {
+        var url = _fake.GetApiUrl(service);
+        var provider = ProviderContractTests.Create(service, new HttpClient(), () => new DebridOptions("test-key", url, true));
+        _adder.Dispose();
+        _adder = CreateAdder(provider);
+        var added = await AddAsync(await FindAsync(_movie), "1080p");
+        Assert.Equal(added.TorrentId, (await AddAsync(await FindAsync(_movie), "1080p")).TorrentId);
+        var ready = await WaitAsync(added.TorrentId, TorrentState.Ready);
+        Assert.Equal(added.TorrentId, (await AddAsync(await FindAsync(_movie), "1080p")).TorrentId);
+
+        // The pick and the choice belong to the torrent as the library knows it.
+        var libraryId = ready.LibraryId ?? ready.TorrentId;
+        Assert.Contains(await provider.ListTorrentsAsync(default), t => t.Id == libraryId && t.Name.Contains("1080p", StringComparison.Ordinal));
+        Assert.Equal("Fake Movie", Assert.Single(_adder.GetPicks(), p => p.Key == libraryId).Value.Title);
+        Assert.Equal(added.TorrentId, _adder.Find(libraryId)!.TorrentId);
+
+        // Without a video, the release fails as it does on Real-Debrid.
+        var empty = await AddAsync(await FindAsync(_movie), "480p");
+        await WaitAsync(empty.TorrentId, TorrentState.Failed);
     }
 
     [Fact]
@@ -325,8 +351,8 @@ public sealed class BrowseTests : IAsyncLifetime
         Assert.All(PickedTitle.Apply(new("Two", 1991, false, null, null), "Pack", [(file, parsed), (file, parsed)]), f => Assert.Equal(parsed, f.Match));
     }
 
-    private ReleaseAdder CreateAdder() => new(
-        _provider,
+    private ReleaseAdder CreateAdder(IDebridAdder? debrid = null) => new(
+        debrid ?? _provider,
         _search,
         new TorrentFetcher(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })),
         _sorter,
