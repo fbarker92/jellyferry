@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.12.0.0",
+        "changelog": "Chosen users can have a library of their own for what they add, and a limit on how many devices they stream to at once. Subtitle files in a release now appear in Jellyfin. Tested only against a fake debrid server.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/fbarker92/jellyferry/releases/download/v0.12.0/jellyferry_0.12.0.0.zip",
+        "checksum": "82b5bd34260b12d34e07659bc0717ddd",
+        "timestamp": "2027-01-01T22:34:21Z"
+      },
+      {
         "version": "0.11.0.0",
         "changelog": "Adds TorBox, AllDebrid and Premiumize next to Real-Debrid, and several accounts at once: if one fails, even during a video, the stream goes on from another that has the same file. Your key moves over by itself. Tested only against a fake debrid server.",
         "targetAbi": "12.4.0.0",
